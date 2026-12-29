@@ -170,7 +170,7 @@ function drawStatus() {
     left.length ? `할 일: 부서장의 말을 듣자 (남은 사람: ${left.join(", ")})` :
     S.reviews.length ? `할 일: 상황판에서 작업지시서를 고치거나 확정하자` :
     `할 일: 뒤쪽 벽의 상황판에서 작업지시서를 쓰자`;
-  $("ai").textContent = S.ai_ready ? "AI 연결됨" : "AI 꺼짐, 대본으로 진행";
+  $("ai").textContent = S.ai_ready ? "AI 연결됨" : S.ai_warming ? "AI 깨우는 중 (1분쯤), 그동안 대본" : "AI 꺼짐, 대본으로 진행";
   $("ai").title = "모델: " + S.ai;
   showViews();
   $("quest").hidden = mode === "scene";
@@ -1665,3 +1665,10 @@ function frame(now) {
 function start() { api("state").then(ok => ok ? openTitle() : setTimeout(start, 10000)); }  // 자리가 찼으면 날 때까지 다시 묻는다
 start();
 requestAnimationFrame(frame);
+
+// AI가 아직 준비되지 않았으면 5초마다 물어, 단추를 누르지 않아도 위쪽 표시를 바꾼다. 하던 화면은 건드리지 않는다
+setInterval(async () => {
+  if (!S || S.ai_ready || document.hidden) return;
+  const now = await fetch("/api/state").then(r => r.ok ? r.json() : null).catch(() => null);
+  if (now && !S.ai_ready) { S.ai_ready = now.ai_ready; S.ai_warming = now.ai_warming; drawStatus(); }
+}, 5000);

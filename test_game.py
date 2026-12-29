@@ -8,13 +8,14 @@ import time
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import agents
 import game
 import guests
 import server
 
+CHECK = agents.check  # 시험에서 바꿔 끼우기 전의 것
 D = game.load_day(1)
 NOW = D["start"]
 YES = '{"stance": "찬성", "text": "좋습니다."}'
@@ -1436,6 +1437,19 @@ class Visitors(unittest.TestCase):
             c.request("POST", "/api/talk", iter([data[:5], data[5:]]), {**self.TUNNEL, "Content-Type": "application/json", "Cookie": "seat=" + a}, encode_chunked=True)
             self.assertEqual(c.getresponse().status, code)
             c.close()
+
+    def test_AI를_깨우는_동안은_꺼짐과_구별해_알린다(self):
+        with patch("agents.ready", False), patch("agents.warming", True):
+            state = self.call("/api/state")[1]
+        self.assertEqual((state["ai_ready"], state["ai_warming"]), (False, True))
+
+    def test_AI_PC가_한_번_대답하지_않아도_다시_묻는다(self):
+        ok = MagicMock()
+        with patch("urllib.request.urlopen", side_effect=[OSError("끊김"), ok]):
+            self.assertTrue(CHECK())
+        with patch("urllib.request.urlopen", side_effect=OSError("끊김")) as asked:
+            self.assertFalse(CHECK())
+        self.assertEqual(asked.call_count, 2)
 
     def test_만화풍_공장에_쓰는_그림이_모두_있다(self):
         web = Path(__file__).parent / "web"

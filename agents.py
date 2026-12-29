@@ -24,12 +24,14 @@ turn = threading.local()  # skip이 참이면 이 요청은 AI 차례를 얻지 
 
 # ───────── AI 연결 ─────────
 def check():
-    """AI PC가 대답하는지 2초 안에 확인한다."""
-    try:
-        with urllib.request.urlopen(f"{OLLAMA_URL}/api/version", timeout=2):
-            return True
-    except Exception:
-        return False
+    """AI PC가 대답하는지 확인한다. 무선망이 잠깐 끊겨도 대본으로 넘어가지 않게 2초씩 두 번 묻는다."""
+    for _ in range(2):
+        try:
+            with urllib.request.urlopen(f"{OLLAMA_URL}/api/version", timeout=2):
+                return True
+        except Exception:
+            pass
+    return False
 
 
 def wake():

@@ -137,7 +137,7 @@ def view(g):
             "tonight": g["result"] and {k: tonight(g)[k] for k in ("cash", "stock", "trust", "fatigue")}, "leave_fatigue": game.LEAVE_FATIGUE,
             "store": None if "final" in d else game.STORE,
             "next_day": bool(g["result"]) and not g["result"]["lost"] and game.has_day(d["day"] + 1),
-            "ai": agents.MODEL, "ai_ready": agents.ready, "guest": bool(g["seat"]), "ranks": True, "ranked": g["ranked"]}
+            "ai": agents.MODEL, "ai_ready": agents.ready, "ai_warming": agents.warming, "guest": bool(g["seat"]), "ranks": True, "ranked": g["ranked"]}
 
 
 def save(g):

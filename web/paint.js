@@ -65,13 +65,21 @@ function seat(c, w, dir, x, y, over) {  // 의자는 배경에 놓인 두 의자
 }
 
 // ───────── 사람 ─────────
-let dusk = null;
-function folkSheet(w) {  // 밤에는 조금 어둡고 푸른 옷빛
-  if (w.night < 0.5) return PAINT.img.people;
-  if (dusk) return dusk;
-  const im = PAINT.img.people; dusk = document.createElement("canvas"); dusk.width = im.width; dusk.height = im.height;
-  const c = dusk.getContext("2d"); c.drawImage(im, 0, 0); c.globalCompositeOperation = "source-atop"; c.fillStyle = "rgba(38,30,84,.24)"; c.fillRect(0, 0, im.width, im.height);
-  return dusk;
+const crowd = {};
+function folkSheet(w) {  // 가구처럼 짙은 테두리를 두른 사람들. 밤에는 불 켜진 실내만큼만 조금 푸르게
+  const night = w.night >= 0.5;
+  if (crowd[night]) return crowd[night];
+  const im = PAINT.img.people, make = () => Object.assign(document.createElement("canvas"), {width: im.width, height: im.height});
+  const ink = make(), k = ink.getContext("2d"); k.drawImage(im, 0, 0); k.globalCompositeOperation = "source-in"; k.fillStyle = "#1d1626"; k.fillRect(0, 0, im.width, im.height);
+  const out = crowd[night] = make(), c = out.getContext("2d");
+  for (let y = 0; y < im.height; y += CELL.h) for (let x = 0; x < im.width; x += CELL.w) {  // 테두리가 옆 칸 사람에게 넘어가지 않게 칸마다 조금 줄여 가둔다
+    const put = (from, dx, dy) => c.drawImage(from, x, y, CELL.w, CELL.h, x + 3 + dx, y + 3 + dy, CELL.w - 6, CELL.h - 6);
+    c.save(); c.beginPath(); c.rect(x, y, CELL.w, CELL.h); c.clip();
+    for (let a = 0; a < 12; a++) put(ink, Math.cos(a * Math.PI / 6) * 2.4, Math.sin(a * Math.PI / 6) * 2.4);
+    put(im, 0, 0); c.restore();
+  }
+  if (night) { const all = make(), q = all.getContext("2d"); q.drawImage(out, 0, 0); q.globalCompositeOperation = "source-in"; q.fillStyle = "#e6def0"; q.fillRect(0, 0, im.width, im.height); c.globalCompositeOperation = "multiply"; c.drawImage(all, 0, 0); }
+  return out;
 }
 function paintPerson(c, p, w) {
   const [back, flip] = VIEW[p.dir] || VIEW.down, x = isoX(p.x, p.y), y = isoY(p.x, p.y) + HH, no = Math.max(0, WHO.indexOf(p.look)), step = p.step || 0, walking = !p.sit && !p.pose && step > 0;
