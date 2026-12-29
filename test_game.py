@@ -1620,6 +1620,16 @@ class FiveDays(unittest.TestCase):
             self.assertIsNone(agents.off_fact(d, "production", early, 999, text, None, early))
         self.assertGreater(agents.by_five(d, 0, "machine"), early)  # 오늘 고친 기계도 셈한다
 
+    def test_불량률이_바뀐_까닭을_투자라고_하면_다시_시킨다(self):
+        d = game.open_day(2, {**state(), "event": {"id": "tidy", "about": "직원들이 작업대를 정리했다", "effect_text": "오늘 불량률이 1%포인트 줄어듭니다"}})
+        for text, off in (("오늘 3호기 완전 수리 투자를 통해 불량률이 1%포인트 줄어든 점을 감안하면", True), ("오늘의 투자로 불량률이 1%포인트 줄었습니다.", True),
+                          ("불량률이 1%포인트 줄어든 것은 총무의 근무표 조정 덕분입니다.", True), ("직원들이 작업대를 정리해 불량률이 1%포인트 줄었습니다. 투자는 장비로 해 주세요.", False)):
+            self.assertEqual(bool(agents.off_fact(d, "sales", 200, 300, text)), off, text)
+        d.pop("event")
+        self.assertIsNone(agents.off_fact(d, "sales", 200, 300, "오늘의 투자로 불량률이 1%포인트 줄었습니다."))
+        self.assertIn("투자나 다른 직원 때문이 아니다", agents.morning_news({"event": {"id": "tidy", "about": "가", "effect_text": "나"}}))
+        self.assertEqual(agents.plain("중요하게 여깁니다."), "중요하게 여긴다.")
+
     def test_만들_수_없는_수량을_된다고_장담하면_다시_시킨다(self):
         d = game.open_day(5, state())
         for text, off in (("729개는 충분히 가능합니다.", True), ("490개를 완성할 수 있는 가능성이 있습니다.", True), ("오늘 490개를 확실히 완성할 수 있다는 점에서 좋습니다.", True), ("잔업 없이 제시간에 완료 가능합니다.", True), ("현장의 현실과 맞아떨어집니다.", True), ("완료 불가능합니다.", False), ("완성할 수 있다는 말씀은 틀립니다.", False), ("거래처와의 약속이 먼저입니다.", False), ("그 수량은 불가능합니다.", False)):

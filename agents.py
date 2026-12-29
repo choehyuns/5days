@@ -209,10 +209,15 @@ def known(day, key):
     return [("아는 사실", "\n".join(agent["facts"])), ("어제의 기억", agent.get("memory")), ("돌발 사건", morning_news(day).strip())]
 
 
+DEFECT_EVENTS = {k for k, e in json.loads((game.DATA / "events.json").read_text(encoding="utf-8")).items() if "defect_pct" in e["effect"]}
+WRONG_CAUSE = re.compile(r"(?:투자|수리|총무|근무표)[^.]{0,30}불량률[이은을도]?\s*1%포인트|불량률[이은을도]?\s*1%포인트[^.]{0,40}(?:투자|수리|총무|근무표)[^.]{0,12}(?:덕분|때문)")
+
+
 def morning_news(day):
     """오늘의 돌발 사건을 다른 에이전트에게 알리는 한 줄. AI가 지은 이야기가 아니라 코드가 적용한 효과를 준다."""
     e = day.get("event")
-    return f"오늘 아침의 돌발 사건: {e['about']}. {e['effect_text']}.\n" if e else ""
+    why = " 이 변화는 이 사건 때문이다. 오늘의 투자나 다른 직원 때문이 아니다." if e and e["id"] in DEFECT_EVENTS else ""  # 회의에서 셋 다 오늘의 투자 덕분이라고 한 적이 있다
+    return f"오늘 아침의 돌발 사건: {e['about']}. {e['effect_text']}.{why}\n" if e else ""
 
 
 # ───────── 1. 첫 대사 ─────────
@@ -440,6 +445,9 @@ def off_fact(day, key, promise, can, text, after=None, early=None):
     """부장의 말이 코드가 아는 사실과 어긋나면 무엇이 틀렸는지 돌려준다. 의견에는 손대지 않는다."""
     if day.get("carry") and day["fatigue"] < 20 and TIRED.search(text):
         return f"지금 현장 피로는 {day['fatigue']}로 낮은 편이다. 직원들이 이미 지쳤다고 말하지 않는다"
+    e = day.get("event")
+    if e and e["id"] in DEFECT_EVENTS and WRONG_CAUSE.search(text):
+        return f"{e['effect_text']}. 까닭은 오늘 아침의 일이다: {e['about']}. 투자나 다른 직원 때문이라고 말하지 않는다"
     if early is not None and promise > early and NO_NIGHT.search(text):  # 회의에서 자기 조건을 내세우다 한계를 잊은 적이 있다
         return f"잔업 없이는 재고까지 합쳐 {early}개가 끝이라 약속한 {promise}개를 오늘 다 만들 수 없다. 잔업 없이도 된다고 말하지 않는다"
     if key != "production" and promise > can and SURE.search(text):
@@ -572,6 +580,7 @@ def _order(day):
 def plain(text):
     """일지의 말끝을 '-다'로 맞춘다. 한 일지에 '-습니다'와 '-다'를 섞어 쓸 때가 있다."""
     text = re.sub(r"보입니다(?=[.\s]|$)", "보인다", text)
+    text = re.sub(r"여깁니다(?=[.\s]|$)", "여긴다", text)
     text = re.sub(r"(?<=[개원%익해])입니다(?=[.\s]|$)", "이다", text)
     text = re.sub(r"(?<=[시각])합니다(?=[.\s]|$)", "한다", text)
     return re.sub(r"([가-힣])습니다(?=[.\s]|$)", lambda m: m[1] + "다" if (ord(m[1]) - 0xAC00) % 28 == 20 else m[0], text)  # 20은 받침 ㅆ
