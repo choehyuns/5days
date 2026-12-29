@@ -250,6 +250,8 @@ def opinion(day, key, stock=0):
                 text = json.loads(raw)["text"].strip()
             except (ValueError, KeyError, TypeError, AttributeError):
                 text = raw
+            if re.search(r"잔업[을은]?\s*(?:선택|고를)[^.]{0,4} 수 없", text) and any(m["fatigue"] > 0 for m in day["modes"].values()):
+                return "오늘도 잔업을 고를 수 있다. 바라지 않는다면 왜 바라지 않는지를 말한다"
             return off_total(day, stock, text) or ({"text": text} if text else None)
     return speak(system, user, {"text": agent["script"]}, system + user, read, schema=SAY if read else None, card=card(agent["name"], key, "첫 대사", key, *known(day, key)))
 
@@ -445,6 +447,10 @@ def off_fact(day, key, promise, can, text, after=None, early=None):
     """부장의 말이 코드가 아는 사실과 어긋나면 무엇이 틀렸는지 돌려준다. 의견에는 손대지 않는다."""
     if day.get("carry") and day["fatigue"] < 20 and TIRED.search(text):
         return f"지금 현장 피로는 {day['fatigue']}로 낮은 편이다. 직원들이 이미 지쳤다고 말하지 않는다"
+    if re.search(r"네가 (?:바라|부탁)|너의 ", text):  # 지시문의 말을 그대로 옮긴 적이 있다
+        return "네 말투로 하는 존댓말이다. 자기를 '네가'라고 부르지 않는다"
+    if "약속을 어겼다" in day["agents"][key].get("memory", "") and any("어제" in x and re.search(r"위약금[^.]{0,14}(?:않았|없었|없이|안 냈)", x) for x in re.split(r"[.!?]\s*", text)):
+        return "어제는 약속보다 모자라게 보내 위약금을 냈다. 위약금이 없었다고 말하지 않는다"
     e = day.get("event")
     if e and e["id"] in DEFECT_EVENTS and WRONG_CAUSE.search(text):
         return f"{e['effect_text']}. 까닭은 오늘 아침의 일이다: {e['about']}. 투자나 다른 직원 때문이라고 말하지 않는다"
@@ -630,6 +636,10 @@ def record(day, r, against):
             result, view = (" ".join(data[k].split()) for k in ("result", "view"))
         except (ValueError, KeyError, TypeError, AttributeError):
             return None
+        if r["made"] != r["delivered"] and re.search(rf"(?<!\d){r['delivered']}개[만를]?\s*(?:새로 |모두 )?(?:생산|만들)", result):  # 만든 수와 보낸 수를 섞은 적이 있다
+            return f"새로 만든 것은 {r['made']}개이고 보낸 것은 {r['delivered']}개다. {r['delivered']}개를 만들었다고 쓰지 않는다"
+        if "실수" in result:  # 돌발 사건을 모자란 까닭으로 지어낸 적이 있다
+            return "수량이 모자란 까닭을 직원의 실수라고 쓰지 않는다. 무엇 때문인지는 쓰지 않는다"
         return {"text": plain(f"{result}\n{view}")} if result and view else None
 
     schema = {"type": "object", "required": ["result", "view"], "properties": {"result": {"type": "string"}, "view": {"type": "string"}}}
@@ -724,6 +734,8 @@ def advise(people, talks, situation):
             return None
         if re.search("현장 피로 \\d+, 낮은", situation) and re.search(r"피로[^.,]{0,14}(?:높은|높아|높으|심한|심각)", text):
             return "지금 현장 피로는 낮은 편이다"  # 낮은데 높다고 말한 적이 있다
+        if any(re.search(r"못 보낸 주문[^.]{0,20}(?:줄이|줄일|해결|해소|처리)", x) and re.search(r"새 주문|영업", x) and not re.search("않|없|못합", x) for x in re.split(r"[.!?]\s*", text)):
+            return "새 주문을 더 받아 와도 못 보낸 주문은 줄지 않는다. 더 만들어야 줄어든다. 지금 가장 급한 것에 맞는 사람을 고른다"
         # 고른 사람과 다른 사람을 글에서 권할 때가 있었다. 마지막에 "따라서"로 권하는 사람이 고른 사람과 같아야 한다
         last = re.split(r"(?<=[.!?])\s+", text)[-1] if text else ""
         other = [n for n in names if n != pick and n in last]

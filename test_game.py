@@ -1630,6 +1630,22 @@ class FiveDays(unittest.TestCase):
         self.assertIn("투자나 다른 직원 때문이 아니다", agents.morning_news({"event": {"id": "tidy", "about": "가", "effect_text": "나"}}))
         self.assertEqual(agents.plain("중요하게 여깁니다."), "중요하게 여긴다.")
 
+    def test_어제_일과_지시문을_틀리게_옮기면_다시_시킨다(self):
+        d = game.open_day(5, state(owned=["machine"], owed=200))
+        self.assertIsNone(agents.off_fact(d, "sales", 200, 300, "어제는 위약금이 없었습니다."))
+        d["agents"]["sales"]["memory"] = "공장은 약속보다 45개 모자라게 보내 약속을 어겼다."
+        for text, off in (("어제 못 채웠지만, 그때도 위약금이 발생하지 않았습니다.", True), ("어제 위약금을 냈습니다. 오늘은 위약금 없이 가겠습니다.", False), ("네가 바라던 투자가 없습니다.", True), ("제가 바라던 투자가 없습니다.", False)):
+            self.assertEqual(bool(agents.off_fact(d, "sales", 200, 300, text)), off, text)
+
+    def test_일지가_만든_수와_보낸_수를_섞으면_다시_시킨다(self):
+        now = state(owned=["machine", "scanner"], owed=200, outcome="owed"); d = game.open_day(4, now)
+        r = game.settle(d, now, d["modes"]["normal"]["capacity"] + 30, "normal"); n = r["delivered"]
+        self.assertNotEqual(r["made"], n)
+        good = f'{{"result": "{n}개를 보냈다.", "view": "쉬는 것을 중요하게 여긴다."}}'
+        for bad in (f"{n}개만 생산되었다.", f"실수로 {n}개를 보냈다."):
+            ai_on(self, side_effect=[f'{{"result": "{bad}", "view": "쉰다."}}', good])
+            self.assertIn(f"{n}개를 보냈다.", agents.record(d, r, [])["text"])
+
     def test_만들_수_없는_수량을_된다고_장담하면_다시_시킨다(self):
         d = game.open_day(5, state())
         for text, off in (("729개는 충분히 가능합니다.", True), ("490개를 완성할 수 있는 가능성이 있습니다.", True), ("오늘 490개를 확실히 완성할 수 있다는 점에서 좋습니다.", True), ("잔업 없이 제시간에 완료 가능합니다.", True), ("현장의 현실과 맞아떨어집니다.", True), ("완료 불가능합니다.", False), ("완성할 수 있다는 말씀은 틀립니다.", False), ("거래처와의 약속이 먼저입니다.", False), ("그 수량은 불가능합니다.", False)):

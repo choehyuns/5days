@@ -353,7 +353,8 @@ def remember(g):
     said = {o["key"]: o["stance"] for o in plan["opinions"] + plan["meeting"]}
     felt = {"찬성": "너는 찬성했다.", "조건부": "너는 조건을 달고 따랐다.", "반대": "너는 반대했지만 공장장은 그대로 밀어붙였다."}
     left = f" 어제 저녁 공장장은 {g['fired']['job']} {g['fired']['name']} 님을 내보냈다." if g["fired"] else ""
-    return {k: f"{what} {felt.get(said.get(k), '')}".strip() + left for k in g["day"]["agents"]}
+    fined = f" 모자란 만큼 위약금 {r['penalty'] // 10000}만 원을 냈다." if r.get("penalty") else ""  # 약속을 어기고도 위약금이 없었다고 한 적이 있다. 위약금은 영업부장만 안다
+    return {k: f"{what}{fined if k == 'sales' else ''} {felt.get(said.get(k), '')}".strip() + left for k in g["day"]["agents"]}
 
 
 def applicant(g, body):
