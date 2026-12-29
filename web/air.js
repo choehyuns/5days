@@ -127,7 +127,7 @@ function drawGlow(c, w) {
   const put = (x, y, z, r, color) => { const g = glow(r, color); c.drawImage(g, Math.round(isoX(x, y)) - r, Math.round(isoY(x, y)) - z - (r >> 1)); };
   for (const no of w.running) { const m = MACHINES[no], f = w.still ? 0 : Math.floor(w.time / 90 + no * 3) % 8; put(m.x + 0.6, m.y + 2, 14, f > 3 && f < 6 ? 44 : 34, "#ff9a3c"); }
   for (const no of w.broken) if (!w.running.includes(no) && MACHINES[no] && (w.still || Math.floor(w.time / 500) % 2)) put(MACHINES[no].x + 1.6, MACHINES[no].y + 0.5, 44, 30, "#ff4a35");
-  for (const [x, y] of [[3, 5], [5, 10], [7, 10], [5, 14]]) put(x, y, 20, 20, "#4fb8d8");
+  for (const [x, y] of [[388, 186], [420, 201], [355, 250], [387, 265]]) c.drawImage(glow(13, "#4fb8d8"), x - 13, y - 6);  // 켜진 모니터 넷 (그림 위의 점 자리)
   if (w.truckX > TRUCK.x && w.truckX < COLS + 12) put(w.truckX + 5.4, TRUCK.y + 1, 6, 42, "#ffe9a0");
   c.restore();
   if (!w.still && !snowy(w) && w.sky !== "비") for (let i = 0; i < 16; i++) {  // 풀밭의 반딧불
