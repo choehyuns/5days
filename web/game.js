@@ -584,8 +584,8 @@ function drawBoard() {
   $("showBtn").disabled = !half && S.reviews_left < 1;
   $("okBtn").hidden = !last;
   $("meetBtn").hidden = !canMeet(last);
-  $("meetBtn").textContent = last && last.meeting.length ? "부장 회의 이어서 듣기" : "의견이 갈렸다: 부장 회의 열기";
-  if (last) $("okBtn").textContent = `이 안으로 확정 (${last.promise}개, ${last.mode_name}${last.stockpile ? " + 재고" : ""}${last.invest_name ? ", " + last.invest_name : ""})`;
+  $("meetBtn").textContent = last && last.meeting.length ? "부장 회의 이어서 듣기" : "부장 회의 열기";
+  if (last) $("okBtn").textContent = `이 안으로 확정 (${last.promise}개, ${last.mode_name}${last.stockpile ? " + 재고" : ""})`;  // 투자까지 적은 전체 내용은 제목 줄에 있다
   $("bHint").textContent = !last ? "확정하려면 먼저 지시안을 보여 줘야 합니다." : "";
   pack();
 }
