@@ -1527,10 +1527,12 @@ function fit() {
   document.documentElement.style.setProperty("--q", phone.matches ? 1 : Math.max(1, Math.min(1.4, innerWidth / 1440)).toFixed(3));  // 넓은 창에서는 막대와 이름표 글자도 키운다
   const w = $("stage").clientWidth, h = $("stage").clientHeight, d = devicePixelRatio || 1;
   // 사람 키(41점)가 창 높이의 12%쯤 되는 정수배. 방이 다 안 들어가면 aim()이 볼 곳을 비춘다
-  const k = Math.max(1, phone.matches ? Math.round(d * Math.min(w / 215, h / 190)) : Math.round(d * innerHeight * 0.125 / 41), Math.ceil(d * w / WORLD.w), Math.ceil(d * h / WORLD.h)) + (document.body.classList.contains("telling") && !phone.matches ? 1 : 0);  // 이야기 장면은 한 단계 가까이
+  // 그림이 두 배로 촘촘하니 배율은 짝수로 맞춘다. 그래야 도트 하나하나가 화면 점에 딱 맞아 흐려지지 않는다
+  const even = v => 2 * Math.max(1, Math.round(v / 2)), cover = 2 * Math.ceil(Math.max(d * w / WORLD.w, d * h / WORLD.h) / 2);
+  const k = Math.max(cover, even(phone.matches ? d * Math.min(w / 215, h / 190) : d * innerHeight * 0.125 / 41)) + (document.body.classList.contains("telling") && !phone.matches ? 2 : 0);  // 이야기 장면은 한 단계 가까이
   const cv = $("cv");
   cam.w = Math.min(WORLD.w, Math.ceil(w * d / k)); cam.h = Math.min(WORLD.h, Math.ceil(h * d / k));  // 큰 점으로 센 화면 크기. 그림은 FINE배로 촘촘하다
-  PAINT.out = PAINT.ready ? 1 : FINE;  // 배경과 사람, 물건을 모두 같은 굵기의 도트로 찍는다
+  PAINT.out = FINE;  // 배경과 사람, 물건을 모두 같은 굵기의 도트로 찍는다
   cv.width = cam.w * PAINT.out; cv.height = cam.h * PAINT.out;
   cam.k = k / d;
   cv.style.width = cam.w * cam.k + "px"; cv.style.height = cam.h * cam.k + "px";
