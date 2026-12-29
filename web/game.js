@@ -152,13 +152,14 @@ const personOf = key => key === "hr" ? {name: "인사담당", motto: "지원자�
 
 function drawStatus() {
   if (!S) return;
-  const now = (mode === "end" || mode === "finale" || evening) && S.result ? (evening && S.tonight) || S.result.end : S.now;
+  const now = (mode === "end" || mode === "finale" || (mode === "story" && S.result) || evening) && S.result ? (evening && S.tonight) || S.result.end : S.now;
   $("dayNo").textContent = `${S.day}일차${evening ? " 저녁" : ""}. ${S.title}`;
   $("cash").textContent = won(now.cash);
   $("status").replaceChildren(...[["box", "재고", now.stock + "개"], ["trust", "신뢰도", now.trust], ["tired", "피로", now.fatigue], ["order", "주문", S.order.qty + "개"], ["ask", evening ? "면접 질문" : "질문", (evening ? S.interview_left ?? 0 : S.questions_left) + "번"]]
     .map(([i, a, b]) => { const d = el("div"), pic = el("canvas"); drawIcon(pic, i); d.append(pic, el("dt", a), el("dd", b)); return d; }));
   const left = Object.keys(S.agents).filter(k => !heard(k)).map(k => S.agents[k].name);
   $("questText").textContent =
+    mode === "story" ? "이야기 장면입니다. 건너뛰어도 게임에는 영향이 없습니다." :
     mode === "finale" ? "석 달 뒤" + (spotTitle ? ": " + spotTitle : "") :
     mode === "panel" ? "인사담당이 지원자를 한 사람씩 면접합니다." :
     evening ? (S.hired ? `${applicant(S.hired).name} 님을 뽑았습니다. 내일부터 함께 일합니다.` : "저녁이라 부장들은 퇴근했습니다. 사무실에 온 지원자를 만나 한 명까지 뽑을 수 있습니다.") :
@@ -173,8 +174,8 @@ function drawStatus() {
   $("quest").hidden = mode === "scene";
   $("sceneHud").hidden = mode !== "scene";
   $("skip").hidden = mode !== "scene";
-  $("goBoard").hidden = evening || mode === "scene" || mode === "finale";
-  $("goRoster").hidden = mode === "scene" || mode === "panel" || mode === "finale";
+  $("goBoard").hidden = evening || mode === "story" || mode === "scene" || mode === "finale";
+  $("goRoster").hidden = mode === "story" || mode === "scene" || mode === "panel" || mode === "finale";
   $("goRoster").disabled = mode !== "walk" && mode !== "talk";
   $("goBoard").disabled = mode !== "walk" && mode !== "talk";
   $("toList").hidden = !evening || mode === "panel"; $("goNext").hidden = !evening || mode === "panel";
@@ -183,6 +184,8 @@ function drawStatus() {
 
 // 지금 화면에 있는 사람의 자리. 말풍선을 띄우거나 비출 때 쓴다
 function placeOf(key) {
+  const extra = actors.find(a => a.key === key);
+  if (extra) return {x: extra.fx, y: extra.fy, name: extra.name};
   if (NPCS[key]) return evening ? null : {x: NPCS[key].fx, y: NPCS[key].fy, name: S.agents[key].name};
   if (key === "hr") return {...HR, name: "인사담당"};
   const v = visitors().find(p => p.key === key);
@@ -194,12 +197,14 @@ function drawLabels() {
   const add = (text, x, y, up, cls, key, source) => list.push({text, x: Math.round((isoX(x, y) - cam.x) * cam.k), y: Math.round((isoY(x, y) + HH - up - cam.y) * cam.k), cls: cls + (live && key !== undefined && key === W.hot ? " hot" : ""), key, source});
   const at = W.say && placeOf(W.say.who), talking = at ? W.say.who : null;  // 한마디 하는 동안은 이름표 자리에 말풍선이 나온다
   const newbie = s => s.id === fresh && s.catch;
-  if (!evening) for (const k in NPCS) if (k !== talking) add(S.agents[k].name, NPCS[k].fx, NPCS[k].fy, HOME[k].sit ? 47 : 45, k === speaking ? "on" : W.marks.some(m => m.key === k) ? "new" : "", k);
+  if (!evening && !(tale && tale.alone)) for (const k in NPCS) if (k !== talking) add(S.agents[k].name, NPCS[k].fx, NPCS[k].fy, HOME[k].sit ? 47 : 45, k === speaking ? "on" : W.marks.some(m => m.key === k) ? "new" : "", k);
   if (live || mode === "scene") add("나", me.fx, me.fy, 45, "me");  // 공장장이 어디 있는지 늘 보이게
   if (evening) {
     visitors().forEach(p => { const c = applicant(p.key); if (p.key !== talking) add(c.name + (S.hired === c.id ? " (채용)" : ""), p.x, p.y, 47, c.id === speaking || S.hired === c.id ? "on" : c.pitch || S.hired ? "" : "new", c.id); });
     add("인사담당", HR.x, HR.y, 47, speaking === "hr" ? "on" : "soft");
-  } else for (const s of seated()) if (!phone.matches || newbie(s)) add(newbie(s) ? `${s.name}: 약점이 드러남` : s.name, s.x, s.y, (s.sit ? 47 : 44) + (s.look === "cook" ? 7 : 0), s.id === speaking ? "on" : newbie(s) ? "bad" : "soft", s.id);
+  } else if (!crewGone()) for (const s of seated()) if (!phone.matches || newbie(s)) add(newbie(s) ? `${s.name}: 약점이 드러남` : s.name, s.x, s.y, (s.sit ? 47 : 44) + (s.look === "cook" ? 7 : 0), s.id === speaking ? "on" : newbie(s) ? "bad" : "soft", s.id);
+  for (const a of actors) add(a.name, a.fx, a.fy, 45, a.key === speaking ? "on" : "");
+  if (tale && tale.mood && speaking && placeOf(speaking)) { const p = placeOf(speaking); add(EMOTE[tale.mood], p.x, p.y, 63, "emo " + tale.mood); }
   for (const no of W.broken) add(no + "호기 " + (W.repairing ? "수리 중" : "고장"), MACHINES[no].x + 1, MACHINES[no].y + 1, 62, "bad");
   if (mode === "walk" && !evening) add("상황판", 6, 0, 52, W.marks.some(m => !m.key) ? "new" : "", null);
   if (W.chat && !talking && (live || mode === "scene" || mode === "intro")) add(W.chat.text, W.chat.x, W.chat.y, W.chat.up, "chat");
@@ -394,7 +399,7 @@ function setMode(next) {
 }
 // 지금 장면에 맞는 음악. 석 달 뒤는 따로 둔다
 function tuneIn() {
-  music(mode === "title" ? "title" : mode === "finale" ? "after" : mode === "scene" ? "work" : mode === "decide" || mode === "review" ? "meet" : evening || mode === "end" || mode === "list" || mode === "panel" ? "night" : mode === "load" ? "" : "day");
+  music(mode === "title" ? "title" : mode === "finale" ? "after" : mode === "scene" ? "work" : mode === "decide" || mode === "review" ? "meet" : evening || (mode === "story" && S.result) || mode === "end" || mode === "list" || mode === "panel" ? "night" : mode === "load" ? "" : "day");
 }
 const reveal = id => { if (phone.matches) $(id).scrollIntoView({block: "nearest"}); };  // 휴대폰에서는 창이 그림 아래에 있다
 
@@ -422,7 +427,7 @@ function finishTyping() {
 function showSpeaker(key) {
   speaking = key;
   const p = personOf(key);
-  $("dName").textContent = p.name;
+  $("dName").textContent = CAST[key] && S.agents[key] ? `${p.name} ${CAST[key].name}` : p.name;
   $("dMotto").textContent = p.motto || p.job;
   drawFace($("face"), p.look);
   $("dialog").hidden = false;
@@ -556,7 +561,7 @@ function drawBoard() {
   $("cards").replaceChildren(...Object.keys(S.agents).map(key => {
     const row = el("div", null, "op"), face = el("canvas"), body = el("div"), who = el("div", null, "who"), line = S.heard.find(h => h.key === key);
     const said = last && last.opinions.find(x => x.key === key), reply = last && last.meeting.find(x => x.key === key);
-    drawFace(face, key);
+    drawFace(face, key, last ? FACE[(finalSay(last, key) || {}).stance] : "");
     body.append(who);
     who.append(el("b", S.agents[key].name));
     if (said) {  // 지시안에 대한 판단이 있으면 그것을 보이고, 아침에 들은 말은 접어 둔다
@@ -640,6 +645,7 @@ async function hearPlan() {
     $("dTags").replaceChildren(tags(said));
     await new Promise(done => typeOut(said.text, done));
     if (my !== token) return;
+    drawFace($("face"), order[n], FACE[said.stance]);
     $("dStamp").replaceChildren(stamp(said.stance, true));  // 말을 마치고 결재 도장을 찍는다
     $("dStamp").hidden = false;
     call = n + 1 < order.length ? api("opine", {}) : null;  // 읽는 동안 다음 사람이 생각한다
@@ -671,6 +677,7 @@ async function holdMeeting() {
     $("dTags").replaceChildren(tags(said));
     await new Promise(done => typeOut(said.text, done));
     if (my !== token) return;
+    drawFace($("face"), order[n], FACE[said.stance]);
     $("dStamp").replaceChildren(stamp(said.stance, true));
     $("dStamp").hidden = false;
     $("dAsked").textContent = `부장 회의: ${said.to}에게 (${said.stance === said.before ? "판단을 지켰다" : `${said.before}에서 ${said.stance}${said.stance === "조건부" ? "로" : "으로"} 바꿨다`})`;
@@ -797,7 +804,7 @@ function playScene(now) {
   }
 }
 $("skip").onclick = () => { if (mode === "scene") showEnd(); else if (mode === "panel") { hurry = true; if (typing) { clearInterval(typing.timer); typing = null; } $("dialog").hidden = true; speaking = null; openList(); } };
-$("dSkip").onclick = () => $("skip").click();
+$("dSkip").onclick = () => tale ? endTale(true) : $("skip").click();
 
 const cuts = () => (S.week && S.week.ending) || [];
 const scores = () => (S.week && S.week.scores) || [];
@@ -884,7 +891,8 @@ function drawWeek(press) {
   $("wTag").replaceChildren(...(S.farewell ? [tags(S.farewell)] : []));
 }
 const openWeek = () => { for (const id of ["ending", "grade"]) $(id).hidden = true; $("week").hidden = false; drawWeek(true); $("week").scrollTop = 0; reveal("week"); if (writing()) watchRecord(); };
-$("toWeek").onclick = () => scores().length ? openGrade() : openWeek();
+$("toWeek").onclick = async () => { if (!busy && await playTale("pm" + S.day)) { showEnd(); toWeek(); } };
+const toWeek = () => scores().length ? openGrade() : openWeek();
 $("gGo").onclick = openWeek;
 // 공장장 성적표: 부서장 셋과 거래처가 매긴 점수가 한 줄씩 나오고, 마지막에 합계가 찍힌다. 점수는 서버가 매긴 것이다
 async function openGrade() {
@@ -921,6 +929,7 @@ async function restart(path, body = {}, then) {
   busy = true;
   const ok = await api(path, body);
   busy = false;
+  if (ok && body.day === 1) told.clear();  // 처음부터 다시 하면 이야기도 처음부터
   if (ok && then) then();
   if (ok) { enter(); if (!S.result && !S.heard.length && !S.reviews.length) dayCard(); }
 }
@@ -929,6 +938,7 @@ let menuDay = null;  // 다시 시작할 날. null이면 오늘
 function menuPage(sure) { $("mMain").hidden = sure; $("mSure").hidden = !sure; $(sure ? "mNo" : "mClose").focus(); }
 $("menuBtn").onclick = () => {
   if (!S || $("menu").open) return;
+  $("mTales").checked = told.on;
   $("mNow").textContent = `지금은 ${S.day}일차입니다. ` + (S.guest ? "하던 판은 저장되지 않습니다." : "확정한 날의 기록은 다시 시작해도 남습니다.");
   $("mToday").hidden = S.day === 1;
   $("mToday").textContent = `${S.day}일차 아침부터 다시 하기`;
@@ -936,6 +946,7 @@ $("menuBtn").onclick = () => {
   menuPage(false);
 };
 const sure = day => { menuDay = day; $("mAsk").textContent = day ? "1일차 처음부터 다시 시작할까요? 지금까지 한 날들은 이어서 할 수 없습니다." : `${S.day}일차 아침으로 돌아갈까요? 오늘 들은 말과 정한 것이 지워집니다.`; menuPage(true); };
+$("mTales").onchange = () => { told.on = $("mTales").checked; };
 $("mFirst").onclick = () => sure(1);
 $("mToday").onclick = () => sure(null);
 $("mClose").onclick = () => $("menu").close();
@@ -954,7 +965,7 @@ async function nextDay() {
 }
 function remember(id) { fresh = id || null; try { sessionStorage.setItem("fresh", S.day + ":" + (id || "")); } catch { /* 저장이 막힌 창에서는 이번 화면에서만 기억한다 */ } }
 function recall() { try { const [d, id] = (sessionStorage.getItem("fresh") || "").split(":"); return Number(d) === S.day && staffOf().some(s => s.id === id) ? id : null; } catch { return staffOf().some(s => s.id === fresh) ? fresh : null; } }
-$("next").onclick = nextDay;
+$("next").onclick = async () => { if (busy || !await playTale("pm" + S.day)) return; await nextDay(); if (mode === "story" && S.result) showEnd(); };  // 넘어가지 못했으면 생산일보로 돌아온다
 
 // ───────── 석 달 뒤: 닷새의 결정에 따라 달라지는 마지막 장면 ─────────
 // 어떤 장면이 나올지와 까닭은 서버(game.ending)가 정한다. 공장의 모습은 view에 맞춰 여기서 그린다
@@ -1191,7 +1202,7 @@ function openStaff(key) {  // 일하는 직원: 맡은 일과 나중에 드러�
   $("dBye").focus({preventScroll: true});
   reveal("dialog");
 }
-$("toHire").onclick = openEvening;
+$("toHire").onclick = async () => { if (!busy && await playTale("pm" + S.day, {meet: true})) openEvening(); };
 $("toList").onclick = openList;
 $("listClose").onclick = closeList;
 // 인사담당에게 맡기기: 서버를 한 번 부를 때마다 지원자 한 명을 면접하고, 마지막에 추천한다.
@@ -1254,7 +1265,7 @@ function openRoster() {
     t.children[2].dataset.name = "직무"; d.dataset.name = "하는 일";
     return t;
   };
-  const chiefs = Object.keys(S.agents).map(k => [k, S.agents[k].name, S.agents[k].name.replace("부장", ""), S.agents[k].motto]);
+  const chiefs = Object.keys(S.agents).map(k => [k, S.agents[k].name + (CAST[k] ? " " + CAST[k].name : ""), S.agents[k].name.replace("부장", ""), S.agents[k].motto]);
   $("rosterRows").replaceChildren(...(rows.length ? [head(`내가 뽑은 직원 ${rows.length}명`), ...rows] : []), head("공장장과 부장"), ...[...LEADERS, ...chiefs].map(old), head("원래 있던 직원"), ...[...OFFICERS, ...CREW].map(old));
   const next = S.hired && applicant(S.hired);
   $("rosterNote").textContent = (rows.length ? "약점은 함께 일해 봐야 드러납니다." : "아직 새로 뽑은 직원은 없습니다. 하루 일을 마친 저녁에 지원자를 만나 뽑을 수 있습니다.") + (next ? ` ${next.name} 님(${next.job})은 내일 아침부터 출근합니다.` : "");
@@ -1341,6 +1352,7 @@ $("tGo").onclick = () => {
   $("title").hidden = true; document.body.classList.remove("onTitle"); fit();
   W.boxes = []; mode = "load";
   const fresh = !S.heard.length && !S.reviews.length && !S.result;
+  if (fresh && S.day === 1) told.clear();
   enter();
   if (fresh) dayCard();
 };
@@ -1352,7 +1364,7 @@ function dayCard() {
   const card = $("dayCard");
   card.hidden = true; void card.offsetWidth; card.hidden = false;
   sfx("day");
-  if (S.event) setTimeout(() => sfx(S.event.kind === "시련" ? "alarm" : "bell"), 2100);
+  if (S.event) { const bad = S.event.kind === "시련"; setTimeout(() => sfx(bad ? "alarm" : "bell"), 2100); }
   clearTimeout(dayCard.timer); dayCard.timer = setTimeout(() => { card.hidden = true; }, 2400);
 }
 $("dayCard").onclick = () => { $("dayCard").hidden = true; };
@@ -1363,6 +1375,7 @@ addEventListener("click", e => { const b = e.target.closest && e.target.closest(
 drawSound();
 function enter() {
   for (const id of ["intro", "decide", "ending", "grade", "week", "dialog", "list", "roster", "trace", "ranks"]) $(id).hidden = true;
+  endTale(false);
   token++;
   speaking = null; evening = false; seated.of = null; fresh = recall(); cam.set = false; W.chat = null; W.hot = undefined;
   Object.assign(me, mover(START.x, START.y, "up"));
@@ -1401,9 +1414,8 @@ function enter() {
   $("iHelp").hidden = S.day > 1;  // 하는 법은 첫날만 알려 준다
   $("iGuest").hidden = !S.guest;
   $("iRanks").hidden = !S.ranks;
-  $("intro").hidden = false;
-  setMode("intro");
-  $("iGo").focus({preventScroll: true});
+  const show = () => { $("intro").hidden = false; setMode("intro"); $("iGo").focus({preventScroll: true}); };
+  if (toTell("am" + S.day)) playTale("am" + S.day, {wait: 2100}).then(ok => ok && show()); else show();
 }
 $("iGo").onclick = () => { $("intro").hidden = true; setMode("walk"); };
 
@@ -1413,6 +1425,11 @@ addEventListener("keydown", e => {
   const inText = e.target.tagName === "INPUT" && e.target.type === "text";
   const press = e.code === "Space" || e.code === "Enter";
   if (press && e.repeat && e.target.tagName === "BUTTON") return e.preventDefault();  // 키를 누르고 있어도 단추가 연달아 눌리지 않게
+  if (tale) {  // 이야기: 스페이스와 엔터는 다음, Esc는 건너뛰기
+    if (e.code === "Escape") endTale(true);
+    else if (press && !e.repeat && !$("dialog").hidden && e.target.id !== "dSkip") { tale.step(); e.preventDefault(); }
+    return;
+  }
   if (mode === "talk" || mode === "review") {
     if (e.code === "Escape") (mode === "talk" ? closeTalk : openBoardAgain)();
     else if (mode === "talk" && !inText && /^Digit[1-4]$/.test(e.code) && !e.repeat) open(byNumber(Number(e.code[5])));
@@ -1459,7 +1476,7 @@ function fit() {
   document.documentElement.style.setProperty("--q", phone.matches ? 1 : Math.max(1, Math.min(1.4, innerWidth / 1440)).toFixed(3));  // 넓은 창에서는 막대와 이름표 글자도 키운다
   const w = $("stage").clientWidth, h = $("stage").clientHeight, d = devicePixelRatio || 1;
   // 사람 키(41점)가 창 높이의 12%쯤 되는 정수배. 방이 다 안 들어가면 aim()이 볼 곳을 비춘다
-  const k = Math.max(1, phone.matches ? Math.round(d * Math.min(w / 215, h / 190)) : Math.round(d * innerHeight * 0.125 / 41), Math.ceil(d * w / WORLD.w), Math.ceil(d * h / WORLD.h));
+  const k = Math.max(1, phone.matches ? Math.round(d * Math.min(w / 215, h / 190)) : Math.round(d * innerHeight * 0.125 / 41), Math.ceil(d * w / WORLD.w), Math.ceil(d * h / WORLD.h)) + (document.body.classList.contains("telling") && !phone.matches ? 1 : 0);  // 이야기 장면은 한 단계 가까이
   const cv = $("cv");
   cv.width = Math.min(WORLD.w, Math.ceil(w * d / k)); cv.height = Math.min(WORLD.h, Math.ceil(h * d / k));
   cam.k = k / d;
@@ -1479,8 +1496,9 @@ const SPOTS = {main: [530, 236], office: [416, 272], shop: [588, 262], gate: [is
 function lookAt() {  // 지금 볼 곳. 말하는 사람이 먼저고, 끌어서 본 자리, 단추로 고른 곳, 걷는 공장장 순서다
   if (mode === "finale" && spot) return phone.matches ? [SPOTS[spot][0] - (spot === "gate" ? 20 : 0), SPOTS[spot][1] - 100] : SPOTS[spot];
   if (mode === "review") return [isoX(6, 1), isoY(6, 1) + 40];  // 상황판 앞에 모인 세 사람
+  if (mode === "story" && !speaking) return [isoX(me.fx, me.fy), isoY(me.fx, me.fy)];
   const p = W.say && placeOf(W.say.who) || speaking && placeOf(speaking);
-  if (p) return [isoX(p.x, p.y), isoY(p.x, p.y) + ($("dialog").hidden || phone.matches ? 0 : 34)];  // 대화창에 가리지 않게 조금 올려 본다
+  if (p) return [isoX(p.x, p.y), isoY(p.x, p.y) + ($("dialog").hidden || phone.matches ? 0 : mode === "story" ? 26 : 34)];  // 대화창에 가리지 않게 조금 올려 본다
   if (cam.hold) return cam.hold;
   if (cam.view) return SPOTS[cam.view];
   if (cam.follow) return [isoX(me.fx, me.fy), isoY(me.fx, me.fy)];
@@ -1556,10 +1574,10 @@ function frame(now) {
     W.boxes = W.boxes.filter(b => b.x < BELT.x2 + 0.9);
     for (const f of W.floats) f.age = Math.max(0, now - f.born) / 1000;
     W.floats = W.floats.filter(f => f.age < 1.4);
-    const tick = (n, i) => still ? 0 : Math.floor(now / n + i * 0.7) % 2, closed = evening || mode === "end";
+    const tick = (n, i) => still ? 0 : Math.floor(now / n + i * 0.7) % 2, closed = evening || mode === "end" || crewGone();
     const agreed = mode === "scene" ? lastSays(lastPlan()).filter(o => o.stance === "찬성").map(o => o.key) : [];  // 찬성한 지시대로 일하는 부장은 의욕이 오른다
     W.people = [{x: me.fx, y: me.fy, look: "boss", dir: me.dir, step: stepOf(me)}];
-    if (!evening) for (const k in NPCS) {
+    if (!evening && !(tale && tale.alone)) for (const k in NPCS) {
       const n = NPCS[k], home = n.x === HOME[k].x && n.y === HOME[k].y && !n.to && !n.path.length, facing = n.dir === HOME[k].dir;
       W.people.push({x: n.fx, y: n.fy, key: k, look: k, dir: n.dir, sit: home && HOME[k].sit && facing, pose: home && facing ? HOME[k].pose : null, step: home && facing && (HOME[k].sit || HOME[k].pose) ? tick(340, 1) : stepOf(n), keen: agreed.includes(k)});
     }
@@ -1576,6 +1594,7 @@ function frame(now) {
       for (const p of walkers) if (!late || !p.office) W.people.push({x: p.fx, y: p.fy, look: p.look, dir: p.dir, step: stepOf(p), box: p.box, tired: W.tired});
       moveWalkers(dt); chatter(now, crowd);
     }
+    for (const a of actors) W.people.push({x: a.fx, y: a.fy, key: a.key, look: a.look, dir: a.dir, step: stepOf(a)});
     if (evening) applicants().slice(0, STOOLS.length).forEach((c, i) => W.people.push({...STOOLS[i], key: c.id, look: c.look, dir: "down", sit: "stool", step: speaking === c.id ? tick(260, i) : 0, keen: S.hired === c.id}));
     W.seats = SEATS.map(s => ({...s, taken: !closed && seated().some(p => p.x === s.x && p.y === s.y)}));
     if (closed) W.seats.push({...RECORDER, sit: true});

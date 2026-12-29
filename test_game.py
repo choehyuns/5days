@@ -1,6 +1,7 @@
 """실행: python3 -m unittest -v"""
 import http.client
 import json
+import re
 import tempfile
 import threading
 import time
@@ -937,6 +938,10 @@ class Server(unittest.TestCase):
         self.assertTrue(all(x["text"] and "mood" not in x for x in v["week"]["ending"]))
         self.assertEqual(sorted(server.trace(g)["days"]), [1, 2, 3, 4, 5])  # 지난 날의 기록도 함께 본다
         self.assertEqual([h["day"] for h in g["now"]["history"]], [1, 2, 3, 4])
+        seen = server.view(g)["days"]  # 이야기 장면이 지난 결정을 기억한다
+        self.assertEqual([d["day"] for d in seen], [1, 2, 3, 4])
+        self.assertEqual({k for d in seen for k in d}, {"day", "mode", "night", "short", "against"})
+        self.assertTrue(all(d["night"] == ("잔업" in d["mode"]) for d in seen))
         with patch("builtins.print"):
             server.new_game()
             server.resume()
@@ -993,6 +998,23 @@ class Server(unittest.TestCase):
         server.again(self.g, {})
         v = server.view(server.G)
         self.assertEqual((v["heard"], v["reviews"], v["result"], v["now"]), ([], [], None, NOW))
+
+
+class Story(unittest.TestCase):
+    """이야기 장면의 대본. 화면 코드(web/story.js)에 있으니 글만 읽어 확인한다."""
+    text = (Path(__file__).parent / "web" / "story.js").read_text(encoding="utf-8")
+
+    def test_every_day_has_a_morning_and_an_evening(self):
+        for n in range(1, 6):
+            self.assertIn(f"  am{n}: {{", self.text)
+            self.assertIn(f"  pm{n}: {{", self.text)
+
+    def test_the_story_does_not_give_away_what_must_be_asked(self):
+        """물어야 나오는 속사정(300개, 피로 30, 불량률)은 이야기에서 먼저 말하지 않는다."""
+        lines = re.findall(r'\["(?:sales|production|quality|owner|hr|)", "([^"]*)"', self.text)
+        self.assertGreater(len(lines), 80)
+        for line in lines:
+            self.assertNotRegex(line, r"\d+\s*(개|%|퍼센트|만 원)|불량률|성적서|삼백")
 
 
 class Meeting(unittest.TestCase):
@@ -1299,7 +1321,7 @@ class Visitors(unittest.TestCase):
             c.close()
 
     def test_웹으로_나가는_파일은_정해_둔_것뿐이다(self):
-        for path in ("/", "/?from=chat", "/game.js", "/draw.js", "/air.js", "/sound.js"):
+        for path in ("/", "/?from=chat", "/game.js", "/draw.js", "/air.js", "/sound.js", "/story.js"):
             self.assertEqual(self.call(path)[0], 200)
         for path in ("/server.py", "/start.command", "/plays/", "/._game.js", "/../server.py", "/%2e%2e/server.py", "/web/game.js", "/data/day1.json"):
             self.assertEqual(self.call(path)[0], 404)

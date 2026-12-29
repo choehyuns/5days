@@ -464,6 +464,7 @@ const LOOKS = {
   worker:     {skin: "#f3c096", hair: "#3b2c25", top: "#5aa9c9", low: "#4288a6", legs: "#3f5571", hat: "#ffffff", style: "short"},
   hr:         {skin: "#fbd7b8", hair: "#2f2a3a", top: "#a83f55", low: "#862f43", legs: "#3a3448", style: "long", collar: true},
   client:     {skin: "#eebf97", hair: "#8d9199", top: "#43506e", low: "#323c55", legs: "#2f3648", tie: "#3fa287", style: "slick", glasses: true},
+  owner:      {skin: "#f3c9a4", hair: "#e9e6df", top: "#8a6a50", low: "#6d523d", legs: "#4a4440", style: "short", scarf: "#c94f3f", brow: "#cfcac0"},
   // 이름 없는 배경 직원
   guide:      {skin: "#fbd7b8", hair: "#b5693a", top: "#2f9c8a", low: "#237b6d", legs: "#2f4a58", style: "pony", scarf: "#ffd23f"},
   office1:    {skin: "#f3c096", hair: "#e0a83c", top: "#e8584a", low: "#bd3e34", legs: "#46526e", style: "curly"},
@@ -618,12 +619,13 @@ function backdrop(night, look) {
   for (let i = COLS + 7; i < 44; i++) hedge(c, i, 0, look);
   return img;
 }
-function makeNight() {  // 밤: 푸른 판 위에 등불 자리만 밝게 계단으로 도려낸 뒤 곱한다
+let lampLight = null;
+function makeNight(more = []) {  // 밤: 푸른 판 위에 등불 자리만 밝게 계단으로 도려낸 뒤 곱한다
   const img = document.createElement("canvas");
   img.width = WORLD.w; img.height = WORLD.h;
   const c = img.getContext("2d");
   dot(c, 0, 0, WORLD.w, WORLD.h, "#7f8fc8");
-  const lamps = [[2.5, 2.5], [4, 6], [8, 5], [0.4, 13.6], [2, 11], [2.5, 13.5], [7, 11], [7, 15], [13, 3], [16, 3], [18.5, 4], [13, 8.5], [17, 9], [22, 4.5], [14, 13], [17, 15]];
+  const lamps = [[2.5, 2.5], [4, 6], [8, 5], [0.4, 13.6], [2, 11], [2.5, 13.5], [7, 11], [7, 15], [13, 3], [16, 3], [18.5, 4], [13, 8.5], [17, 9], [22, 4.5], [14, 13], [17, 15], ...more];
   for (const [r, color] of [[86, "#8d9bcd"], [77, "#9fabd3"], [68, "#b4bad6"], [59, "#cccbd6"], [50, "#e2dace"], [41, "#f8e9ca"]]) for (const [x, y] of lamps) blob(c, isoX(x, y), isoY(x, y), r, r >> 1, color);
   return img;
 }
@@ -661,7 +663,8 @@ function drawWorld(c, w, cam) {
   list.sort((a, b) => a[0] - b[0]).forEach(([, paint]) => paint());
   if (w.night > 0) {
     nightLight = nightLight || makeNight();
-    c.save(); c.globalCompositeOperation = "multiply"; c.globalAlpha = Math.round(w.night * 4) / 4; c.drawImage(nightLight, 0, 0); c.restore();
+    if (w.lamp) lampLight = lampLight || makeNight([[4, 2], [6.5, 2.5], [8.5, 1.5]]);  // 이야기 장면에서는 상황판 앞 등을 켠다
+    c.save(); c.globalCompositeOperation = "multiply"; c.globalAlpha = Math.round(w.night * 4) / 4; c.drawImage(w.lamp ? lampLight : nightLight, 0, 0); c.restore();
   }
   drawTone(c, w, cam);
   drawAir(c, w, cam);
@@ -676,13 +679,13 @@ function drawWorld(c, w, cam) {
 }
 
 // ───────── 5. 대화창 초상화 (48 × 54점) ─────────
-function drawFace(canvas, look) {
+function drawFace(canvas, look, mood = "") {  // mood: "", "smile", "angry", "sad", "shock"
   const L = LOOKS[look] || LOOKS.worker, w = 48, h = 54;
   canvas.width = w; canvas.height = h;
   const c = canvas.getContext("2d");
-  const [b1, b2] = {sales: ["#bfe6f7", "#a5d8ef"], production: ["#ffe7b0", "#ffd98c"], quality: ["#c9f0dd", "#afe3cb"], client: ["#dfe5ee", "#cbd4e2"], hr: ["#fbdcdc", "#f3c6c8"]}[look] || ["#e6defa", "#d6caf2"];
+  const [b1, b2] = {sales: ["#bfe6f7", "#a5d8ef"], production: ["#ffe7b0", "#ffd98c"], quality: ["#c9f0dd", "#afe3cb"], client: ["#dfe5ee", "#cbd4e2"], owner: ["#f4e3cf", "#ead2b6"], hr: ["#fbdcdc", "#f3c6c8"]}[look] || ["#e6defa", "#d6caf2"];
   dot(c, 0, 0, w, h, b1); for (let y = 0; y < h; y += 6) for (let x = (y / 6 % 2) * 4; x < w; x += 8) dot(c, x, y, 4, 3, b2);
-  const s = sprite("face" + look, w + 2, h + 2, 1, 1, k => {
+  const s = sprite("face" + look + mood, w + 2, h + 2, 1, 1, k => {
     const sk2 = shade(L.skin, 0.86), sk3 = shade(L.skin, 1.06), h2 = shade(L.hair, 0.72), h3 = shade(L.hair, 1.4), t2 = L.low, t3 = shade(L.top, 0.7);
     if (L.style === "bun") { blob(k, 26, 6, 8, 6, L.hair); dot(k, 21, 2, 6, 2, h3); }
     if (L.style === "pony") { blob(k, 41, 20, 6, 7, h2); dot(k, 38, 20, 8, 20, h2); dot(k, 38, 20, 4, 17, L.hair); dot(k, 37, 16, 3, 5, "#e2553f"); }
@@ -697,6 +700,7 @@ function drawFace(canvas, look) {
     else if (L.apron) { dot(k, 15, 46, 19, 9, L.apron); dot(k, 16, 43, 3, 4, L.apron); dot(k, 30, 43, 3, 4, L.apron); dot(k, 21, 50, 7, 3, "#fff0e4"); }
     else if (L.straps) { dot(k, 14, 43, 4, 12, L.straps); dot(k, 31, 43, 4, 12, L.straps); dot(k, 14, 50, 21, 5, L.straps); dot(k, 15, 48, 2, 2, "#ffd76a"); dot(k, 32, 48, 2, 2, "#ffd76a"); }
     else { for (let i = 0; i < 5; i++) { dot(k, 17 + i, 42 + i, 5, 2, "#ffffff"); dot(k, 27 - i, 42 + i, 5, 2, "#eef2f4"); } dot(k, 24, 48, 1, 7, t3); if (look === "production") { dot(k, 31, 49, 9, 3, "#fff7df"); dot(k, 9, 52, 8, 2, "#ffe066"); } }
+    if (L.scarf && look === "owner") { blob(k, 24, 43, 13, 5, L.scarf); dot(k, 14, 44, 21, 2, shade(L.scarf, 0.8)); dot(k, 28, 45, 6, 10, L.scarf); dot(k, 28, 52, 6, 1, "#ffffff"); }
     // 얼굴
     const fw = L.stout ? 15 : 14;
     dot(k, 24 - fw - 2, 22, 4, 8, sk2); dot(k, 24 + fw - 1, 22, 4, 8, sk2);
@@ -720,10 +724,19 @@ function drawFace(canvas, look) {
     }
     // 눈썹, 눈, 코, 입
     const brow = L.brow || h2;
-    dot(k, 14, 19, 6, 1, brow); dot(k, 28, 19, 6, 1, brow); dot(k, 13, 20, 2, 1, brow); dot(k, 33, 20, 2, 1, brow);
-    for (const x of [14, 28]) { dot(k, x, 22, 6, 6, "#ffffff"); dot(k, x, 21, 6, 1, "#3a2730"); dot(k, x + 1, 22, 4, 6, "#4a3140"); dot(k, x + 1, 25, 4, 3, "#7a4d3f"); dot(k, x + 2, 22, 2, 2, "#ffffff"); }
+    const slant = (a, b, c2) => { dot(k, 13, a, 3, 2, brow); dot(k, 15, b, 3, 2, brow); dot(k, 17, c2, 3, 2, brow); dot(k, 32, a, 3, 2, brow); dot(k, 30, b, 3, 2, brow); dot(k, 28, c2, 3, 2, brow); };
+    if (mood === "angry") slant(17, 18, 19); else if (mood === "sad") slant(19, 18, 17);
+    else { const y = mood === "shock" ? 16 : mood === "smile" ? 18 : 19; dot(k, 14, y, 6, 1, brow); dot(k, 28, y, 6, 1, brow); dot(k, 13, y + 1, 2, 1, brow); dot(k, 33, y + 1, 2, 1, brow); }
+    if (mood === "smile") for (const x of [14, 28]) { dot(k, x, 25, 1, 2, "#3a2730"); dot(k, x + 1, 24, 4, 1, "#3a2730"); dot(k, x + 1, 23, 4, 1, "#3a2730"); dot(k, x + 5, 25, 1, 2, "#3a2730"); }
+    else if (mood === "shock") for (const x of [14, 28]) { dot(k, x, 21, 6, 8, "#ffffff"); dot(k, x, 20, 6, 1, "#3a2730"); dot(k, x + 2, 23, 3, 4, "#4a3140"); dot(k, x + 2, 23, 1, 1, "#ffffff"); }
+    else if (mood === "sad") for (const x of [14, 28]) { dot(k, x, 23, 6, 5, "#ffffff"); dot(k, x, 22, 6, 1, "#3a2730"); dot(k, x + 1, 24, 4, 4, "#4a3140"); dot(k, x + 1, 26, 4, 2, "#7a4d3f"); dot(k, x + 2, 24, 1, 1, "#ffffff"); }
+    else for (const x of [14, 28]) { dot(k, x, 22, 6, 6, "#ffffff"); dot(k, x, 21, 6, 1, "#3a2730"); dot(k, x + 1, 22, 4, 6, "#4a3140"); dot(k, x + 1, 25, 4, 3, "#7a4d3f"); dot(k, x + 2, 22, 2, 2, "#ffffff"); }
     dot(k, 24, 27, 1, 3, sk2); dot(k, 23, 29, 2, 1, shade(L.skin, 0.72)); dot(k, 11, 29, 4, 2, "#f7a08c"); dot(k, 33, 29, 4, 2, "#f0937f");
-    if (look === "sales" || look === "seller" || look === "cook") { dot(k, 19, 32, 11, 1, "#8e3b33"); dot(k, 20, 33, 9, 2, "#ffffff"); dot(k, 21, 35, 7, 1, "#c4574a"); }
+    if (mood === "smile") { dot(k, 10, 28, 6, 3, "#f58d7a"); dot(k, 32, 28, 6, 3, "#ee7f6d"); dot(k, 18, 32, 13, 1, "#8e3b33"); dot(k, 19, 33, 11, 2, "#ffffff"); dot(k, 20, 35, 9, 1, "#c4574a"); dot(k, 21, 36, 7, 1, "#8e3b33"); }
+    else if (mood === "angry") { dot(k, 10, 28, 5, 3, "#ee7a62"); dot(k, 33, 28, 5, 3, "#e56f58"); dot(k, 20, 33, 9, 1, "#8e3b33"); dot(k, 18, 34, 2, 2, "#8e3b33"); dot(k, 29, 34, 2, 2, "#8e3b33"); }
+    else if (mood === "sad") { dot(k, 21, 34, 7, 1, "#a34a3f"); dot(k, 20, 35, 1, 1, "#a34a3f"); dot(k, 28, 35, 1, 1, "#a34a3f"); }
+    else if (mood === "shock") { dot(k, 21, 32, 7, 6, "#7a2f2a"); dot(k, 22, 31, 5, 8, "#7a2f2a"); dot(k, 22, 36, 5, 2, "#d9685a"); dot(k, 37, 15, 2, 2, "#8fd4f5"); dot(k, 36, 17, 4, 4, "#8fd4f5"); dot(k, 36, 17, 1, 2, "#ffffff"); }
+    else if (look === "sales" || look === "seller" || look === "cook") { dot(k, 19, 32, 11, 1, "#8e3b33"); dot(k, 20, 33, 9, 2, "#ffffff"); dot(k, 21, 35, 7, 1, "#c4574a"); }
     else { dot(k, 20, 33, 9, 1, "#a34a3f"); dot(k, 19, 32, 1, 1, "#a34a3f"); dot(k, 29, 32, 1, 1, "#a34a3f"); }
     if (look === "production") { dot(k, 17, 30, 7, 2, L.brow); dot(k, 25, 30, 7, 2, L.brow); }
     if (L.beard) { dot(k, 13, 30, 3, 5, L.hair); dot(k, 33, 30, 3, 5, h2); dot(k, 15, 35, 19, 3, L.hair); dot(k, 18, 30, 13, 1, L.hair); }

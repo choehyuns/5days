@@ -17,7 +17,8 @@ import guests
 HERE = Path(__file__).resolve().parent
 PORT = int(os.environ.get("FACTORY_PORT", "8796"))
 FILES = {"/": ("index.html", "text/html"), "/draw.js": ("draw.js", "text/javascript"),
-         "/game.js": ("game.js", "text/javascript"), "/air.js": ("air.js", "text/javascript"), "/sound.js": ("sound.js", "text/javascript")}
+         "/game.js": ("game.js", "text/javascript"), "/air.js": ("air.js", "text/javascript"), "/sound.js": ("sound.js", "text/javascript"),
+         "/story.js": ("story.js", "text/javascript")}
 lock = threading.Lock()     # 게임 상태를 읽고 고칠 때 잡는다
 line = guests.AiLine()      # AI는 한 번에 한 명만 부른다 (PC 한 대를 나눠 쓴다). 발표자가 맨 앞이다
 seats = guests.Seats()      # 도메인으로 들어온 방문자들의 판
@@ -114,6 +115,8 @@ def view(g):
             "now": {k: g["now"][k] for k in ("cash", "stock", "trust", "fatigue")}, "owned": g["now"].get("owned", []),
             "invest": {k: {x: v[x] for x in ("name", "desc", "cost")} for k, v in d.get("invest", {}).items()},
             "event": d.get("event"),
+            "days": [{"day": h["day"], "mode": h["mode_name"], "night": "잔업" in h["mode_name"], "short": "못 채웠다" in h["trust_reason"],
+                      "against": len(h["against"])} for h in g["now"].get("history", [])],  # 이야기 장면이 지난 결정을 기억하는 데 쓴다
             "start_hour": d["hours"]["start"], "broken": d["broken"],
             "order": {k: d["order"][k] for k in ("qty", "price", "material")},
             "modes": {k: {x: m[x] for x in ("name", "desc", "capacity", "cost")} for k, m in d["modes"].items()},

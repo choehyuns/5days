@@ -72,7 +72,7 @@ const {sfx, music, sound} = (() => {
     last[name] = t; FX[name](t + 0.005);
   }
   // 말소리: 사람마다 높이가 다른 짧은 음. 글자가 찍힐 때마다 부른다
-  const PITCH = {sales: 208, production: 132, quality: 294, recorder: 247, hr: 262, client: 156, boss: 175};
+  const PITCH = {sales: 208, production: 132, quality: 294, recorder: 247, hr: 262, client: 156, boss: 175, owner: 116};
   sfx.talk = (who, letter) => {
     if (!ac || ac.state !== "running" || !level || !/[가-힣a-zA-Z0-9]/.test(letter)) return;
     const t = ac.currentTime;

@@ -167,6 +167,11 @@ input[type=text]{font:inherit;min-height:44px;flex:1;min-width:180px;padding:7px
 @keyframes thud{0%{translate:0 0}25%{translate:0 5px}50%{translate:-3px -2px}75%{translate:2px 1px}100%{translate:0 0}}
 .panel:not([hidden]){animation:pop .2s cubic-bezier(.2,1.2,.4,1)}
 @keyframes pop{from{translate:0 16px;opacity:0}to{translate:0 0;opacity:1}}
+#storyTop{position:absolute;left:0;top:0;right:0;z-index:2;display:flex;gap:14px;align-items:baseline;padding:14px 22px 34px;color:#fffdf2;background:linear-gradient(#1a1430e0,#1a143000);pointer-events:none;animation:rise .5s both}#storyTop[hidden]{display:none}#storyTop b{font-size:clamp(17px,1.7vw,25px)}#storyTop span{font-size:clamp(14px,1.2vw,18px);color:#ffe27a}
+.telling #views{display:none}.telling #dMore{order:-1}#labels .emo{background:#fffdf2;color:#e2392c;font-weight:900;padding:1px 9px 3px;font-size:19px;animation:rise .25s both}#labels .emo.smile{color:#2f836d}#labels .emo.sad{color:#4b6ea8}
+#dialog.told{grid-template-columns:1fr;background:#231b3df2;color:#fffdf2;text-align:center}#dialog.told #face,#dialog.told #dWho,#dialog.told #dAsked{display:none}#dialog.told #dText{grid-column:1;padding:26px 34px 0;max-width:none;font-size:19px}#dialog.told .row{grid-column:1;justify-content:center}
+@media(max-width:720px){.telling footer{display:none}#storyTop{padding:8px 14px 24px}#dialog.told #dText{padding:20px 16px 0;margin-left:0}}
+#mStory{display:flex;align-items:center;gap:8px;font-weight:700;margin-top:12px}#mStory input{width:20px;height:20px}
 #mVol{display:flex;align-items:center;gap:12px;font-weight:700}#mVol input{flex:1;max-width:240px}
 @media(max-width:720px){.onTitle #wrap,.onTitle #stage{height:100vh!important;height:100dvh!important;flex:none}.onTitle #stage{position:relative}.onTitle main{height:100dvh;overflow:hidden}#title{height:100dvh;padding-top:60px;justify-content:flex-start;gap:12px}#logo{height:auto;width:min(74vw,320px);margin-top:7vh}#tGo{margin-top:auto}#tNote{margin-bottom:5vh!important}}
 @media(prefers-reduced-motion:reduce){#logo,#tPips i.now,.panel:not([hidden]),.thud #stage,.thud .panel,.thud #dialog{animation:none}
@@ -316,6 +321,7 @@ legend{padding:0;margin-bottom:3px}
     <div id="stage">
       <canvas id="cv" role="img" aria-label="비스듬히 내려다본 공장과 사무실. 사람이나 상황판을 눌러 말을 겁니다."></canvas>
       <div id="labels" aria-hidden="true"></div>
+      <div id="storyTop" hidden><b id="storyWhen"></b><span id="storyWhere"></span></div>
     </div>
     <p id="msg" role="alert" hidden></p>
     <section id="title" hidden aria-label="첫 화면">
@@ -490,6 +496,7 @@ legend{padding:0;margin-bottom:3px}
     <div id="mMain">
       <p id="mNow"></p>
       <label id="mVol">소리 크기 <input type="range" id="mVolume" min="0" max="100" step="5"></label>
+      <label id="mStory"><input type="checkbox" id="mTales"> 아침과 저녁의 이야기 장면 보기</label>
       <div class="row"><button type="button" id="mToday"></button><button type="button" id="mFirst">1일차 처음부터 다시 하기</button><button type="button" id="mClose" class="go">계속하기</button></div>
     </div>
     <div id="mSure" hidden>
@@ -501,6 +508,10 @@ legend{padding:0;margin-bottom:3px}
 <script src="/draw.js"></script>
 <script src="/air.js"></script>
 <script src="/sound.js"></script>
+<script src="/story.js"></script>
+<script>  // 이야기 파일을 받지 못했으면(다시 켜지 않은 이전 서버) 이야기 없이 진행한다
+if (typeof playTale === "undefined") Object.assign(window, {tale: null, actors: [], CAST: {}, FACE: {}, EMOTE: {}, told: {on: false, clear() {}}, toTell: () => false, playTale: () => Promise.resolve(true), endTale() {}, crewGone: () => false});
+</script>
 <script src="/game.js"></script>
 </body>
 </html>
