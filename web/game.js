@@ -155,11 +155,13 @@ function drawStatus() {
   const now = (mode === "end" || mode === "finale" || (mode === "story" && S.result) || evening) && S.result ? (evening && S.tonight) || S.result.end : S.now;
   $("dayNo").textContent = `${S.day}일차${evening ? " 저녁" : ""}. ${S.title}`;
   $("cash").textContent = won(now.cash);
+  $("owe").textContent = S.debt ? `갚을 돈 ${man(S.debt)} 원` : "";  // 이전 서버에는 빚이 없다
+  $("owe").classList.toggle("ok", now.cash >= S.debt);
   $("status").replaceChildren(...[["box", "재고", now.stock + "개"], ["trust", "신뢰도", now.trust], ["tired", "피로", now.fatigue], ["order", "주문", S.order.qty + "개"], ["ask", evening ? "면접 질문" : "질문", (evening ? S.interview_left ?? 0 : S.questions_left) + "번"]]
     .map(([i, a, b]) => { const d = el("div"), pic = el("canvas"); drawIcon(pic, i); d.append(pic, el("dt", a), el("dd", b)); return d; }));
   const left = Object.keys(S.agents).filter(k => !heard(k)).map(k => S.agents[k].name);
   $("questText").textContent =
-    mode === "story" ? "이야기 장면입니다. 건너뛰어도 게임에는 영향이 없습니다." :
+    mode === "story" ? "이야기 장면입니다. 고른 말은 뒤의 이야기만 바꾸고, 돈과 점수는 그대로입니다." :
     mode === "finale" ? "석 달 뒤" + (spotTitle ? ": " + spotTitle : "") :
     mode === "panel" ? "인사담당이 지원자를 한 사람씩 면접합니다." :
     evening ? (S.hired ? `${applicant(S.hired).name} 님을 뽑았습니다. 내일부터 함께 일합니다.` : "저녁이라 부장들은 퇴근했습니다. 사무실에 온 지원자를 만나 한 명까지 뽑을 수 있습니다.") :
@@ -842,13 +844,14 @@ function showEnd() {
   $("ending").hidden = false;
   reveal("ending");
   if (writing()) watchRecord();  // 일지를 쓰는 중에 새로고침했어도 이어서 기다린다
+  if (S.result.lost && showEnd.lost !== S.day + ":" + S.reviews.length && toTell("lost")) { showEnd.lost = S.day + ":" + S.reviews.length; playTale("lost").then(ok => ok && showEnd()); }
 }
 function drawEnd() {
   const r = S.result, a = S.agents;
   $("endTitle").textContent = `${S.day}일차 정산: ${r.trust_reason}`;
   approval($("endApproval"), lastPlan(), true);
   const rows = [["약속 / 납품", `${r.promise}개 / ${r.delivered}개`], ["생산 (그중 불량)", `${r.made}개 (${r.defects}개)`], ["부족", `${r.short}개`],
-    ["매출", won(r.sales)], ["재료비", won(-r.material)], [`${r.mode_name} 비용`, won(-r.extra)], ["위약금", won(-r.penalty)], ...(r.wages ? [["직원 일당", won(-r.wages)]] : []), ...(r.invest ? [["투자: " + r.invest_name, won(-r.invest_cost)]] : []), ["오늘 손익", won(r.profit)],
+    ["매출", won(r.sales)], ["재료비", won(-r.material)], [`${r.mode_name} 비용`, won(-r.extra)], ["위약금", won(-r.penalty)], ...(r.wages ? [["직원 일당", won(-r.wages)]] : []), ...(r.upkeep ? [["고정비", won(-r.upkeep)]] : []), ...(r.invest ? [["투자: " + r.invest_name, won(-r.invest_cost)]] : []), ["오늘 손익", won(r.profit)],
     ["남은 재고", `${r.end.stock}개`]];
   $("ledger").replaceChildren(...rows.map(([x, y]) => { const t = el("tr", null, x === "오늘 손익" ? "sum" : ""); t.append(el("td", x), el("td", y)); return t; }));
   const lines = [[a.sales.name, `거래처 신뢰도 ${S.now.trust} → ${r.end.trust} (${sign(r.trust_change)})`],
@@ -862,6 +865,9 @@ function drawEnd() {
   $("toWeek").hidden = !S.week;
   $("toWeek").textContent = scores().length ? "공장장 성적표 보기" : "닷새 평가 보기";
   $("next").hidden = !S.next_day;
+  $("lost").hidden = !r.lost;
+  if (r.lost) { $("lost").replaceChildren(el("b", r.lost.title), r.lost.text + " 오늘 아침부터 다시 하면 이어 갈 수 있습니다."); $("forecast").textContent = ""; }
+  $("again").className = r.lost ? "go" : "";
   $("toHire").hidden = !applicants().length || !S.next_day;
   $("next").className = $("toHire").hidden ? "go" : "";
   $("again").textContent = `${S.day}일차 다시 하기`;
@@ -874,14 +880,14 @@ function drawWeek(press) {
   if (!w) return;
   $("wDay").textContent = `${S.day}일차. ${S.title} 심사 결과`;
   if (press || !$("wStamp").firstChild) $("wStamp").replaceChildren(stamp(w.contract ? "계약" : "불발", press));
-  $("wResult").textContent = w.contract ? "계약을 맺었습니다" : "계약하지 못했습니다";
+  $("wResult").textContent = (w.contract ? "계약을 맺었습니다" : "계약하지 못했습니다") + (w.debt ? w.paid ? ". 빚도 모두 갚았습니다" : w.saved ? ". 은행이 만기를 미뤄 주었습니다" : ". 빚을 갚지 못해 공장이 넘어갔습니다" : "");
   $("wChecks").replaceChildren(...w.checks.map(c => {
     const t = el("tr"), mark = el("td");
     mark.append(stamp(c.ok ? "합격" : "불합격"));
     t.append(el("th", c.name), el("td", c.text), mark);
     return t;
   }));
-  $("wSum").replaceChildren(...[["닷새 동안 번 돈", won(w.earned)], ["거래처 신뢰도", w.trust], ["현장 피로", w.fatigue]]
+  $("wSum").replaceChildren(...[["닷새 동안 번 돈", won(w.earned)], ...(w.debt ? [["갚을 돈 / 금고", `${won(w.debt)} / ${won(S.result.end.cash)}`]] : []), ["거래처 신뢰도", w.trust], ["현장 피로", w.fatigue]]
     .map(([a, b]) => { const t = el("tr"); t.append(el("td", a), el("td", b)); return t; }));
   $("wTitle").textContent = w.title;
   $("wRanks").hidden = S.guest && !S.ranks;  // 이전 서버에 붙은 화면에서는 방문자에게 감춘다
@@ -984,7 +990,7 @@ async function openFinale() {
   $("dName").textContent = "나"; $("dMotto").textContent = w.title; drawFace($("face"), "boss");
   $("dTags").replaceChildren(); $("dText").className = "";
   $("dAsked").textContent = "그리고 나";
-  $("dText").textContent = `${w.contract ? "계약서는 액자에 넣어 벽에 걸었다." : "벽에는 다음 심사 날짜가 붙어 있다."} 닷새 동안 내가 고른 것들이 이 공장에 남았다.`;
+  $("dText").textContent = `${w.saved === false ? "간판은 바뀌었지만 도장은 내 주머니에 있다." : w.contract ? "계약서는 액자에 넣어 벽에 걸었다." : "벽에는 다음 심사 날짜가 붙어 있다."} 닷새 동안 내가 고른 것들이 이 공장에 남았다.`;
   buttons("dEnd");
   $("dEnd").focus({preventScroll: true});
 }
@@ -1069,7 +1075,7 @@ async function drawRanks() {
   const got = await fetch("/api/ranking").then(r => r.ok ? r.json() : null).catch(() => null);
   if (!got) { say("순위표를 불러오지 못했습니다. 잠시 뒤에 다시 해 보세요."); return false; }
   const mine = got.rows.find(x => x.mine), scored = got.rows.filter(x => x.rank).length;
-  $("ranksNote").textContent = `닷새를 끝낸 판 ${got.rows.length}개.` + (mine && mine.rank ? ` ${S.guest ? "내 순위는" : "이번 판은"} ${scored}개 가운데 ${mine.rank}위입니다.` : "") + " 합계가 같으면 번 돈이 많은 판이 앞입니다.";
+  $("ranksNote").textContent = `닷새를 끝낸 판 ${got.rows.length}개.` + (mine && mine.rank ? ` ${S.guest ? "내 순위는" : "이번 판은"} ${scored}개 가운데 ${mine.rank}위입니다.` : "") + " 진짜 공장장이 견습보다 앞이고, 그 안에서 합계가 높은 순입니다.";
   $("enlist").hidden = !S.guest || !!S.ranked;
   $("ranksRows").replaceChildren(...got.rows.map(x => {
     const t = el("tr", null, x.mine ? "mine" : ""), who = el("td");
@@ -1086,6 +1092,7 @@ async function drawRanks() {
       };
       who.append(no);
     }
+    if (x.hard === false && x.rank) who.firstChild.after(el("small", " 견습 "));
     t.append(el("td", x.rank ? x.rank + "위" : "없음", "num" + (x.rank ? " big" : "")), el("td", x.rank ? x.total + "점" : "없음", "num"), who, el("td", x.contract ? "계약" : "불발"), el("td", won(x.earned), "num"));
     return t;
   }));
@@ -1332,6 +1339,8 @@ function openTitle() {
   bigText($("logo"), "닷새", 46, "#ffe27a", "#d9702a");
   const begun = S.day > 1 || S.heard.length || S.reviews.length || S.result;
   $("tGo").textContent = begun ? `${S.day}일차 이어서 하기` : "공장 문 열기";
+  $("levels").hidden = !!begun || S.hard === undefined; $("tGo").hidden = !$("levels").hidden;  // 새 판이면 난이도부터 고른다. 이전 서버에는 난이도가 없다
+  if (S.limits) $("lvHardText").textContent = `날마다 고정비 ${won(S.limits.upkeep)}이 나갑니다. 돈이 떨어지거나, 거래처를 잃거나, 직원들이 쓰러지면 그날로 끝입니다. 닷새 안에 빚 2,000만 원을 갚거나 큰 계약을 따내세요.`;
   $("tPips").replaceChildren(...[1, 2, 3, 4, 5].map(d => el("i", null, d < S.day || (d === S.day && S.result) ? "done" : d === S.day ? "now" : "")));
   $("tPips").setAttribute("aria-label", `닷새 가운데 ${S.day}일차`);
   $("title").hidden = false;
@@ -1340,8 +1349,11 @@ function openTitle() {
   furnish(); gather(false, true);
   setMode("title");
   openTitle.t0 = performance.now(); openTitle.box = 0;
-  $("tGo").focus({preventScroll: true});
+  ($("levels").hidden ? $("tGo") : $("lvHard")).focus({preventScroll: true});
 }
+const chooseLevel = async hard => { if (busy) return; if (S.hard !== hard) { busy = true; const ok = await api("new", {day: 1, hard}); busy = false; if (!ok) return; } $("tGo").onclick(); };
+$("lvHard").onclick = () => chooseLevel(true);
+$("lvEasy").onclick = () => chooseLevel(false);
 function playTitle(now) {
   const p = still ? 0.3 : ((now - openTitle.t0) / 52000 + 0.08) % 1;  // 52초에 하루
   W.hour = 6 + p * 17;
@@ -1394,6 +1406,8 @@ function enter() {
   $("iTitle").textContent = `${S.day}일차. ${S.title}`;
   $("iStory").textContent = S.story;
   $("iAsk").textContent = S.questions_left;
+  $("iDebt").hidden = !S.debt;
+  if (S.debt) $("iDebt").textContent = (S.day === 5 ? "오늘 저녁이 " : `${5 - S.day}일 뒤 저녁이 `) + `은행 빚 ${won(S.debt)}의 만기입니다. 갚거나 큰 계약을 따내면 공장을 지킵니다.` + (S.hard ? ` 신뢰도가 ${S.limits.trust} 아래로 떨어지거나 피로가 ${S.limits.fatigue}이 되면 그날로 공장이 멈춥니다.` : "");
   const newbie = staffOf().find(s => s.id === fresh);  // 어제 뽑은 직원의 첫 출근
   $("iNew").hidden = !newbie;
   if (newbie) {
@@ -1458,13 +1472,13 @@ addEventListener("blur", () => { keys.length = 0; });
 $("cv").addEventListener("click", e => {
   if (performance.now() - (cam.dragged || -999) < 80) return;  // 방금 끌었다
   const box = $("cv").getBoundingClientRect();
-  clickAt((e.clientX - box.left) / box.width * $("cv").width + cam.x, (e.clientY - box.top) / box.height * $("cv").height + cam.y);
+  clickAt((e.clientX - box.left) / box.width * cam.w + cam.x, (e.clientY - box.top) / box.height * cam.h + cam.y);
 });
 $("cv").addEventListener("mousemove", e => {
   if (grab && grab.moved) return;
   // 누를 수 있는 것 위에서는 손가락 모양과 주황 테두리
   const box = $("cv").getBoundingClientRect();
-  W.hot = mode === "walk" || mode === "talk" ? pick((e.clientX - box.left) / box.width * $("cv").width + cam.x, (e.clientY - box.top) / box.height * $("cv").height + cam.y) : undefined;
+  W.hot = mode === "walk" || mode === "talk" ? pick((e.clientX - box.left) / box.width * cam.w + cam.x, (e.clientY - box.top) / box.height * cam.h + cam.y) : undefined;
   $("cv").style.cursor = W.hot !== undefined ? "pointer" : "";
 });
 $("cv").addEventListener("mouseleave", () => { W.hot = undefined; });
@@ -1478,11 +1492,12 @@ function fit() {
   // 사람 키(41점)가 창 높이의 12%쯤 되는 정수배. 방이 다 안 들어가면 aim()이 볼 곳을 비춘다
   const k = Math.max(1, phone.matches ? Math.round(d * Math.min(w / 215, h / 190)) : Math.round(d * innerHeight * 0.125 / 41), Math.ceil(d * w / WORLD.w), Math.ceil(d * h / WORLD.h)) + (document.body.classList.contains("telling") && !phone.matches ? 1 : 0);  // 이야기 장면은 한 단계 가까이
   const cv = $("cv");
-  cv.width = Math.min(WORLD.w, Math.ceil(w * d / k)); cv.height = Math.min(WORLD.h, Math.ceil(h * d / k));
+  cam.w = Math.min(WORLD.w, Math.ceil(w * d / k)); cam.h = Math.min(WORLD.h, Math.ceil(h * d / k));  // 큰 점으로 센 화면 크기. 그림은 FINE배로 촘촘하다
+  cv.width = cam.w * FINE; cv.height = cam.h * FINE;
   cam.k = k / d;
-  cv.style.width = cv.width * cam.k + "px"; cv.style.height = cv.height * cam.k + "px";
+  cv.style.width = cam.w * cam.k + "px"; cv.style.height = cam.h * cam.k + "px";
   cam.set = false;
-  cam.whole = cv.width >= ROOM.w && cv.height >= ROOM.h - 40;  // 방이 한눈에 다 보이는지
+  cam.whole = cam.w >= ROOM.w && cam.h >= ROOM.h - 40;  // 방이 한눈에 다 보이는지
   showViews();
   const box = $("wrap"), p = phone.matches ? 1 : Math.max(1, Math.min(box.clientWidth / 992, box.clientHeight / 600)), root = document.documentElement.style;
   root.setProperty("--p", p.toFixed(3)); root.setProperty("--pw", box.clientWidth / p + "px"); root.setProperty("--ph", box.clientHeight / p + "px");
@@ -1510,7 +1525,7 @@ function lookAt() {  // 지금 볼 곳. 말하는 사람이 먼저고, 끌어서
 function aim() {
   const cv = $("cv"), [wx, wy] = lookAt();
   const place = (size, a, b, want, limit) => { const free = mode === "finale", lo = free ? 0 : a - 10, hi = free ? limit : b + 6 - size, at = lo >= hi ? (a + b - size) / 2 : Math.max(lo, Math.min(hi, want - size / 2)); return Math.max(0, Math.min(limit - size, at)); };
-  const x = place(cv.width, ROOM.x, ROOM.x + ROOM.w, wx, WORLD.w), y = place(cv.height, ROOM.y, ROOM.y + ROOM.h, wy, WORLD.h);
+  const x = place(cam.w, ROOM.x, ROOM.x + ROOM.w, wx, WORLD.w), y = place(cam.h, ROOM.y, ROOM.y + ROOM.h, wy, WORLD.h);
   if (still || !cam.set || cam.hold) { cam.fx = x; cam.fy = y; cam.set = true; } else { cam.fx += (x - cam.fx) * 0.12; cam.fy += (y - cam.fy) * 0.12; }
   cam.x = Math.round(cam.fx); cam.y = Math.round(cam.fy);
 }
@@ -1522,7 +1537,7 @@ function setView(view) {
 for (const b of $("views").children) b.onclick = () => setView(cam.view === b.dataset.view ? null : b.dataset.view);
 // 끌어서 보기. 조금이라도 끌었으면 누른 것으로 치지 않는다
 let grab = null;
-$("cv").addEventListener("pointerdown", e => { if (e.button === 0) grab = {x: e.clientX, y: e.clientY, cx: cam.x + $("cv").width / 2, cy: cam.y + $("cv").height / 2, moved: false}; });
+$("cv").addEventListener("pointerdown", e => { if (e.button === 0) grab = {x: e.clientX, y: e.clientY, cx: cam.x + cam.w / 2, cy: cam.y + cam.h / 2, moved: false}; });
 addEventListener("pointermove", e => {
   if (!grab || speaking || W.say) return;
   const dx = e.clientX - grab.x, dy = e.clientY - grab.y;
@@ -1534,7 +1549,7 @@ addEventListener("pointermove", e => {
 });
 for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, () => {
   if (!grab) return;
-  if (grab.moved) { cam.dragged = performance.now(); $("cv").style.cursor = ""; if (cam.hold) cam.hold = [cam.x + $("cv").width / 2, cam.y + $("cv").height / 2]; }
+  if (grab.moved) { cam.dragged = performance.now(); $("cv").style.cursor = ""; if (cam.hold) cam.hold = [cam.x + cam.w / 2, cam.y + cam.h / 2]; }
   grab = null;
 });
 

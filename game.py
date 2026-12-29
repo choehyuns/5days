@@ -10,6 +10,29 @@ MAX_QUESTIONS = 2  # 하루에 할 수 있는 질문
 MAX_REVIEWS = 2    # 하루에 지시안을 부서장들에게 보여 줄 수 있는 횟수
 
 
+# 닷새째 저녁이 은행 빚의 만기다. 갚거나 큰 계약을 따내면 공장을 지킨다
+DEBT = 12_000_000
+# 어려운 판(진짜 공장장). 고정비가 날마다 나가고, 한계를 넘으면 그날로 공장이 멈춘다
+HARD = {"upkeep": 1_500_000, "debt": 20_000_000, "trust": 30, "fatigue": 80, "final_fatigue": 20, "final_defect": 3}
+
+
+def debt_of(now):
+    return HARD["debt"] if now.get("hard") else DEBT
+
+
+def lost(day, end):
+    """어려운 판에서 이 저녁에 공장이 멈췄는지. 마지막 날은 심사와 만기로 따진다."""
+    if not end.get("hard") or "final" in day:
+        return None
+    if end["cash"] < 0:
+        return {"kind": "cash", "title": "금고가 비었다", "text": "내일 쓸 철판값도 일당도 남지 않았습니다."}
+    if end["trust"] < HARD["trust"]:
+        return {"kind": "trust", "title": "거래가 끊겼다", "text": f"거래처 신뢰도가 {end['trust']}까지 떨어져 새벽모터스가 거래를 끊었습니다. (한계: {HARD['trust']})"}
+    if end["fatigue"] >= HARD["fatigue"]:
+        return {"kind": "fatigue", "title": "기계가 멎었다", "text": f"현장 피로가 {end['fatigue']}까지 쌓여 직원들이 더는 일할 수 없습니다. (한계: {HARD['fatigue']})"}
+    return None
+
+
 def has_day(n):
     return (DATA / f"day{n}.json").exists()
 
@@ -118,6 +141,8 @@ def open_day(n, now=None):
     qty, split = new + owed + free, owed + free + new // 2
     day["order"].update(qty=qty, split_min=split, free=free)  # free: 돈을 받지 않고 바꿔 줄 수량
     day["fatigue"] = now["fatigue"]
+    if now.get("hard") and "final" in day:
+        day["final"].update(fatigue=HARD["final_fatigue"], defect_pct=HARD["final_defect"])
     day["crew"] = {"wages": sum(p["wage"] for p in people), "fatigue": crew_effect(people, "fatigue"), "trust": crew_effect(people, "trust")}
     day["order"]["material"] += crew_effect(people, "material")
     for m in day["modes"].values():
@@ -138,7 +163,8 @@ def open_day(n, now=None):
     # 오늘 보낼 것의 내역. 부장이 교환품과 밀린 주문을 섞어 말해서 서로 다른 것이라고 풀어 준다
     kinds = [f"교환품 {free}개"] * bool(free) + [f"지난번에 못 보낸 것 {owed}개"] * bool(owed) + [f"새 주문 {new}개"]
     parts = f"{', '.join(kinds)}이고, 서로 다른 물건이다. 모두 더하면 {qty}개다"
-    words = {"new": new, "owed": owed, "free": free, "qty": qty, "parts": parts, "split": split,
+    goal = day.get("final", {})
+    words = {"goal_fatigue": goal.get("fatigue"), "goal_defect": goal.get("defect_pct"), "new": new, "owed": owed, "free": free, "qty": qty, "parts": parts, "split": split,
              "per_day": day["modes"]["normal" if "normal" in day["modes"] else "express"]["per_machine"]}
     for k, m in day["modes"].items():
         words[f"cap_{k}"], words[f"bad_{k}"] = m["capacity"], m["defect_pct"]
@@ -160,6 +186,8 @@ def open_day(n, now=None):
             if qty > top:  # 한계가 600개인 날에 625개를 만들 방법이 있다고 한 적이 있다
                 a["facts"].append(f"오늘 보낼 {qty}개는 어떤 방식으로도 오늘 다 만들 수 없다. 재고까지 합쳐도 {top}개가 끝이다.")
             a["facts"].append(f"생산 방식은 하루에 하나만 고른다. 한계는 저마다 하루 전체를 합친 수라 서로 더하지 않는다. 지금 기계로 오늘 가장 많이 만들어도 {max(m['capacity'] for m in day['modes'].values())}개다.")
+        if now.get("hard") and key == "sales":  # 심사를 앞둔 이야기가 빚과 어긋나지 않게
+            a["facts"].append(f"공장은 닷새째 저녁까지 은행 빚 {HARD['debt']}원을 갚아야 하고, 고정비로 날마다 {HARD['upkeep']}원이 나간다.")
         a["facts"] += [p["note"] for p in people if p["team"] == key]
     return day
 
@@ -291,7 +319,8 @@ def settle(day, now, promise, mode, invest=None, stockpile=False):
     material = made * m.get("material", order["material"])
     penalty = short * order["penalty"]
     team = day.get("crew", {"wages": 0, "fatigue": 0, "trust": 0})  # 뽑은 직원들의 일당과 영향
-    profit = sales - material - extra - penalty - bought["cost"] - team["wages"]
+    upkeep = HARD["upkeep"] if now.get("hard") else 0
+    profit = sales - material - extra - penalty - bought["cost"] - team["wages"] - upkeep
 
     if promise == 0:
         trust, reason = -15, "주문을 거절했다"
@@ -317,10 +346,10 @@ def settle(day, now, promise, mode, invest=None, stockpile=False):
         owned = owned + ["machine"]  # 긴급 수리한 기계는 내일도 돈다
 
     split = bool(agreed(day, promise)) and not short  # 합의한 대로 보냈다. 남은 것은 내일 보내기로 한 것이다
-    return {
+    result = {
         "split": split, "promise": promise, "stockpile": stockpile, "mode": mode, "mode_name": m["name"],
         "made": made, "defects": made - good, "delivered": delivered, "short": short,
-        "sales": sales, "material": material, "extra": extra, "penalty": penalty, "wages": team["wages"], "profit": profit,
+        "sales": sales, "material": material, "extra": extra, "penalty": penalty, "wages": team["wages"], "upkeep": upkeep, "profit": profit,
         "invest": invest, "invest_name": bought["name"], "invest_cost": bought["cost"],
         "trust_change": trust, "trust_reason": reason, "fatigue_change": tired - now["fatigue"],
         "forecast": forecast(trust, fatigue, bool(made) and m["fatigue"] > 0) + (" " + day["notice"] if day.get("notice") else ""),
@@ -335,8 +364,10 @@ def settle(day, now, promise, mode, invest=None, stockpile=False):
             "split": split,
             "flags": now.get("flags", []) + ([m["flag"]] if made and m.get("flag") else []),
             "outcome": "refused" if not promise else "owed" if delivered < order["qty"] else "done",
+            **({"hard": True} if now.get("hard") else {}),
         },
     }
+    return {**result, "lost": lost(day, result["end"])}
 
 
 def evening_fatigue(day, mode, invest=None):
@@ -354,15 +385,18 @@ def judge_week(day, r):
          "text": f"{r['promise']}개 약속, {r['delivered']}개 납품 (기준: {day['order']['split_min']}개 이상 약속하고 지키기)"},
         {"name": "현장", "ok": end["fatigue"] <= goal["fatigue"], "text": f"현장 피로 {end['fatigue']} (기준: {goal['fatigue']} 이하)"},
         {"name": "품질", "ok": bad <= goal["defect_pct"], "text": f"불량률 {bad}% (기준: {goal['defect_pct']}% 이하)"}]
+    due = debt_of(end)
     contract, earned = all(c["ok"] for c in checks), end["cash"] - goal["start_cash"]
     title, why = next((t, w) for ok, t, w in (
+        (end["cash"] < due and not contract, "공장을 떠나보낸 공장장", "빚을 갚지 못하고 계약도 놓쳤다. 공장은 넘어갔지만 물어보고 정한 닷새는 남았다"),
+        (contract and end["cash"] >= due and end.get("hard"), "빚도 갚고 계약도 따낸 공장장", "가장 어려운 두 길을 닷새 만에 모두 이뤘다"),
         (contract and end["fatigue"] <= 15, "사람도 계약도 지킨 공장장", "큰 계약을 따내면서도 직원들을 지치지 않게 했다"),
         (contract, "큰 계약을 따낸 공장장", "심사 기준 셋을 모두 넘겨 1년 계약을 맺었다"),
         (end["trust"] >= 85, "거래처가 먼저 찾는 공장장", "계약은 놓쳤지만 거래처의 믿음을 크게 얻었다"),
         (end["fatigue"] <= 10, "직원들이 붙잡는 공장장", "계약은 놓쳤지만 직원들을 지치지 않게 했다"),
         (earned >= 14_000_000, "돈 버는 솜씨가 좋은 공장장", "계약은 놓쳤지만 닷새 동안 돈을 많이 벌었다"),
         (True, "내일을 다시 준비하는 공장장", "계약을 놓쳤고, 다음에는 다르게 해 볼 것이 남았다")) if ok)
-    return {"contract": contract, "checks": checks, "title": title, "why": why, "earned": earned, "trust": end["trust"], "fatigue": end["fatigue"]}
+    return {"debt": due, "paid": end["cash"] >= due, "saved": contract or end["cash"] >= due, "contract": contract, "checks": checks, "title": title, "why": why, "earned": earned, "trust": end["trust"], "fatigue": end["fatigue"]}
 
 
 def score_week(day, r, history):
@@ -418,7 +452,13 @@ def ending(day, r, history, week):
              ("비어 있는 불량품 통", "품질부장의 검사 기록이 신입 직원 교육 자료가 됐습니다.", f"닷새 동안 불량률이 {pct}%에 그쳤다{helped}", "자랑스럽고 고맙다", "하나하나 살핀 덕분입니다. 고맙습니다.", "day") if pct <= 3 else
              ("줄지 않는 불량품 통", "품질부장이 오늘도 불량품 통 앞에서 원인을 찾고 있습니다.", f"닷새 동안 불량률이 {pct}%였다{helped}", "아쉽지만 하나씩 고쳐 가려 한다", "아직 고칠 것이 많습니다. 하나씩 찾겠습니다.", "bad"))
     failed = "·".join(c["name"] for c in week["checks"] if not c["ok"])
+    if not week["saved"]:  # 빚을 못 갚고 계약도 놓쳐 공장이 한빛금속으로 넘어갔다. 사람에게 한 일은 그래도 남는다
+        gone = f"만기일까지 {week['debt'] - end['cash']:,}원이 모자랐고 심사에도 떨어져 공장이 한빛금속으로 넘어갔다"
+        client = ("낯선 간판", "새벽모터스 담당자가 바뀐 간판 앞에 차를 세우고 한참 올려다봅니다.", kept + ". " + gone, "섭섭하고 아쉽다", "간판은 바뀌었어도, 그때 약속 지키던 분들은 기억합니다." if not broken else "간판이 바뀌었군요. 그래도 물건은 여기서 받겠습니다.", "empty")
+        floor = ("셋째의 소리", "기계는 그대로 돕니다. 마 부장은 아직 3호기 옆에 섭니다. 사장실 의자만 비어 있습니다.", why + ". " + gone, "서운하지만 직원들과 기계를 지키고 있다", "셋째는 제가 보고 있습니다. 가끔 들르십시오.", "day" if tired <= 30 else "night")
+        parts = ("검사 도장 하나", "새 회사가 준 검사 도장 대신, 품질부장은 옛 도장을 서랍에 넣어 두었습니다.", f"닷새 동안 불량률이 {pct}%였다. {gone}", "담담하게 원칙을 지키려 한다", "회사가 바뀌어도 불량은 불량입니다. 제 도장은 그대로입니다.", "bad" if cheap or pct > 3 else "day")
     deal = (("큰별중공업의 트럭", "아침마다 큰별중공업의 트럭이 공장 앞에 섭니다. 1년 계약의 석 달째입니다.", "마지막 심사에서 약속·현장·품질 기준을 모두 넘었다", "신나고 자랑스럽다", "공장장님, 저 트럭 좀 보십시오! 우리가 해냈습니다.", "truck") if week["contract"] else
+            ("작은 사무실", "영업부장이 길 건너에 책상 하나짜리 사무실을 얻었습니다. 벽에는 브래킷 열두 개짜리 첫 주문서가 붙어 있습니다.", f"마지막 심사에서 {failed} 기준을 넘지 못했고 빚도 갚지 못했다", "아쉽지만 처음부터 다시 해 보려 한다", "열두 개부터 다시 시작하면 됩니다. 공장장님 자리도 비워 뒀습니다.", "empty") if not week["saved"] else
             ("다시 온 심사 안내문", "큰별중공업이 다음 심사 날짜를 보내왔습니다. 영업부장이 벽에 붙여 두었습니다.", f"마지막 심사에서 {failed} 기준을 넘지 못했다", "아쉽지만 다시 해 보려 한다", "이번에는 꼭 붙읍시다. 제가 먼저 준비하겠습니다.", "empty"))
     return [cut("client", "새벽모터스 담당자", "client", "거래처", client), cut("floor", names["production"], "production", "작업장", floor),
             cut("parts", names["quality"], "quality", "검사대", parts), cut("deal", names["sales"], "sales", "공장 앞", deal)]

@@ -18,7 +18,8 @@ HERE = Path(__file__).resolve().parent
 PORT = int(os.environ.get("FACTORY_PORT", "8796"))
 FILES = {"/": ("index.html", "text/html"), "/draw.js": ("draw.js", "text/javascript"),
          "/game.js": ("game.js", "text/javascript"), "/air.js": ("air.js", "text/javascript"), "/sound.js": ("sound.js", "text/javascript"),
-         "/story.js": ("story.js", "text/javascript")}
+         "/story.js": ("story.js", "text/javascript"),
+         **{f"/{d}/{p.name}": (f"{d}/{p.name}", "image/webp") for d in ("faces", "art") for p in sorted((HERE / "web" / d).glob("[a-z]*.webp"))}}  # 인물과 장면 그림
 lock = threading.Lock()     # 게임 상태를 읽고 고칠 때 잡는다
 line = guests.AiLine()      # AI는 한 번에 한 명만 부른다 (PC 한 대를 나눠 쓴다). 발표자가 맨 앞이다
 seats = guests.Seats()      # 도메인으로 들어온 방문자들의 판
@@ -101,7 +102,7 @@ PUBLIC = ("id", "name", "job", "look", "claim", "wage")  # 화면에 보여도 �
 
 def evening(g):
     """정산이 끝난 저녁에만 지원자가 온다."""
-    return game.candidates(g["day"]["day"]) if g["result"] else []
+    return game.candidates(g["day"]["day"]) if g["result"] and not g["result"]["lost"] else []
 
 
 def talk_of(g, who):
@@ -115,6 +116,7 @@ def view(g):
             "now": {k: g["now"][k] for k in ("cash", "stock", "trust", "fatigue")}, "owned": g["now"].get("owned", []),
             "invest": {k: {x: v[x] for x in ("name", "desc", "cost")} for k, v in d.get("invest", {}).items()},
             "event": d.get("event"),
+            "hard": bool(g["now"].get("hard")), "debt": game.debt_of(g["now"]), "limits": {k: game.HARD[k] for k in ("trust", "fatigue", "upkeep")},
             "days": [{"day": h["day"], "mode": h["mode_name"], "night": "잔업" in h["mode_name"], "short": "못 채웠다" in h["trust_reason"],
                       "against": len(h["against"])} for h in g["now"].get("history", [])],  # 이야기 장면이 지난 결정을 기억하는 데 쓴다
             "start_hour": d["hours"]["start"], "broken": d["broken"],
@@ -134,7 +136,7 @@ def view(g):
             "advice": g["advice"], "hired": g["hired"], "fired": g["fired"],
             "tonight": g["result"] and {k: tonight(g)[k] for k in ("cash", "stock", "trust", "fatigue")}, "leave_fatigue": game.LEAVE_FATIGUE,
             "store": None if "final" in d else game.STORE,
-            "next_day": bool(g["result"]) and game.has_day(d["day"] + 1),
+            "next_day": bool(g["result"]) and not g["result"]["lost"] and game.has_day(d["day"] + 1),
             "ai": agents.MODEL, "ai_ready": agents.ready, "guest": bool(g["seat"]), "ranks": True, "ranked": g["ranked"]}
 
 
@@ -307,7 +309,7 @@ def write_record(g):
 def foresee(g, kind="live"):
     """돌발 사건 에이전트가 내일 아침의 사건을 고른다. 저녁에 미리 해 두고, 아직이면 다음 날로 넘어갈 때 한다."""
     n = g["day"]["day"] + 1
-    if not game.has_day(n) or not game.load_day(n).get("surprise"):
+    if g["result"]["lost"] or not game.has_day(n) or not game.load_day(n).get("surprise"):
         return None
     with turn(g, kind):
         if not g["tomorrow"]:
@@ -336,9 +338,15 @@ def summary(g):
 
 
 def again(g, body):
-    """같은 날을 같은 아침 상태에서 다시 한다. day에 1을 주면 1일차 처음부터 다시 한다."""
+    """같은 날을 같은 아침 상태에서 다시 한다. day에 1을 주면 1일차 처음부터 다시 한다. 이때 hard로 난이도를 고르고, 없으면 하던 난이도 그대로 한다."""
     if body.get("day") == 1:
-        return background(prepare, new_game(seat=g["seat"]))
+        hard = body.get("hard", bool(g["now"].get("hard")))
+        if type(hard) is not bool:
+            raise ValueError("난이도를 골라 주세요.")
+        new = new_game(1, {**game.load_day(1)["start"], "hard": True} if hard else None, g["seat"])
+        if g["day"]["day"] == 1 and not g["heard"]:  # 아직 아무 말도 듣지 않았으면 미리 만들어 둔 첫 대사를 그대로 쓴다
+            new["lines"].update(g["lines"])
+        return background(prepare, new)
     background(prepare, new_game(g["day"]["day"], g["now"], g["seat"], g["past"]))
 
 
@@ -479,6 +487,8 @@ def next_day(g, body):
     """다음 날 자료(dayN.json)가 있으면 오늘 끝난 상태로 이어 간다."""
     if not g["result"] or not game.has_day(g["day"]["day"] + 1):
         raise ValueError("다음 날이 아직 없습니다.")
+    if g["result"]["lost"]:
+        raise ValueError("공장이 멈췄습니다. 오늘 아침부터 다시 해야 합니다.")
     n = g["day"]["day"] + 1
     end = {**tonight(g), "staff": [i for i in g["now"].get("staff", []) if i != (g["fired"] or {}).get("id")] + ([g["hired"]] if g["hired"] else []), "memory": remember(g), "history": g["now"].get("history", []) + [summary(g)]}
     event = foresee(g)
@@ -533,16 +543,16 @@ def enlist(g, body):
         raise ValueError("이 별명은 쓸 수 없습니다.")
     if sum(c.isdigit() for c in nick) >= 7:
         raise ValueError("전화번호 같은 개인정보는 별명으로 쓸 수 없습니다.")
-    row = {"id": secrets.token_hex(6), "nick": nick, "when": datetime.now().strftime("%Y-%m-%d %H:%M"), "title": w["title"], "contract": w["contract"],
+    row = {"id": secrets.token_hex(6), "nick": nick, "when": datetime.now().strftime("%Y-%m-%d %H:%M"), "title": w["title"], "contract": w["contract"], "hard": bool(g["now"].get("hard")),
            "earned": w["earned"], "total": w["total"], "scores": [{"name": x["name"], "score": x["score"]} for x in w["scores"]]}
     with rank_lock:
         rows = guest_ranks()
         old = next((x for x in rows if x["id"] == RANKED.get(g["seat"])), None)
-        if old and (old["total"], old["earned"]) > (row["total"], row["earned"]):
+        if old and (bool(old.get("hard")), old["total"], old["earned"]) > (row["hard"], row["total"], row["earned"]):
             old["nick"] = nick  # 앞의 점수가 더 좋으면 별명만 바꾼다
         else:
             rows = [x for x in rows if x is not old] + [row]
-            rows.sort(key=lambda x: (-x["total"], -x["earned"]))
+            rows.sort(key=lambda x: (not x.get("hard"), -x["total"], -x["earned"]))
             RANKED[g["seat"]] = row["id"]
         save_ranks(rows[:MAX_GUEST_RANKS])
         g["ranked"] = nick
@@ -561,7 +571,7 @@ def delist(g, body):
 
 
 def ranking(seat=None):
-    """닷새를 끝낸 판의 순위. 이 맥의 판은 plays/의 마지막 날 기록을 읽고, 방문자의 판은 스스로 올린 것만 넣는다. 합계가 높은 순, 같으면 번 돈이 많은 순.
+    """닷새를 끝낸 판의 순위. 이 맥의 판은 plays/의 마지막 날 기록을 읽고, 방문자의 판은 스스로 올린 것만 넣는다. 어려운 판이 먼저고, 그 안에서 합계가 높은 순, 같으면 번 돈이 많은 순.
     성적표가 없던 때의 판은 순위 없이 맨 아래에 둔다. 5일차를 다시 하면 따로 센다."""
     rows = []
     for p in (HERE / "plays").glob("play_*.json"):
@@ -571,18 +581,18 @@ def ranking(seat=None):
             log = json.loads(p.read_text(encoding="utf-8"))
             if w := log.get("week"):
                 rows.append({"nick": "발표자", "guest": False, "when": datetime.strptime(log["started"], "%Y%m%d_%H%M%S").strftime("%Y-%m-%d %H:%M"), "started": log["started"],
-                             "title": str(w["title"]), "contract": bool(w["contract"]), "earned": int(w["earned"]), "total": int(w["total"]) if w.get("total") is not None else None,
+                             "hard": bool((log.get("now") or {}).get("hard")), "title": str(w["title"]), "contract": bool(w["contract"]), "earned": int(w["earned"]), "total": int(w["total"]) if w.get("total") is not None else None,
                              "scores": [{"name": x["name"], "score": int(x["score"])} for x in w.get("scores", [])]})
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue  # 읽지 못하는 기록은 건너뛴다
     try:
-        rows += [{**x, "guest": True} for x in guest_ranks()]
+        rows += [{"hard": False, **x, "guest": True} for x in guest_ranks()]
     except (OSError, ValueError, TypeError) as e:
         print(f"방문자 순위를 읽지 못했습니다: {type(e).__name__}", flush=True)
-    rows.sort(key=lambda x: (x["total"] is None, -(x["total"] or 0), -x["earned"], x["when"]))
+    rows.sort(key=lambda x: (x["total"] is None, not x["hard"], -(x["total"] or 0), -x["earned"], x["when"]))
     for i, x in enumerate(rows):
         up = rows[i - 1] if i else None
-        x["rank"] = None if x["total"] is None else up["rank"] if up and (up["total"], up["earned"]) == (x["total"], x["earned"]) else i + 1
+        x["rank"] = None if x["total"] is None else up["rank"] if up and (up["hard"], up["total"], up["earned"]) == (x["hard"], x["total"], x["earned"]) else i + 1
         x["mine"] = x["guest"] and x["id"] == RANKED.get(seat) if seat else not x["guest"] and bool(G) and x["started"] == G["started"]
     if seat:  # 지울 때 쓰는 번호와 파일 이름은 방문자에게 보내지 않는다
         rows = [{k: v for k, v in x.items() if k not in ("id", "started")} for x in rows]
@@ -610,7 +620,8 @@ class Handler(BaseHTTPRequestHandler):
         raw = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode()
         try:
             self.send_response(code)
-            for name, value in (("Content-Type", f"{kind}; charset=utf-8"), ("Content-Length", str(len(raw))), ("Cache-Control", "no-store"),
+            image = kind.startswith("image/")  # 그림은 잘 바뀌지 않으니 하루 동안 다시 받지 않게 한다
+            for name, value in (("Content-Type", kind if image else f"{kind}; charset=utf-8"), ("Content-Length", str(len(raw))), ("Cache-Control", "public, max-age=86400" if image else "no-store"),
                                 ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"), ("X-Robots-Tag", "noindex")):
                 self.send_header(name, value)
             if cookie:

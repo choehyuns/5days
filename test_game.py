@@ -1011,10 +1011,127 @@ class Story(unittest.TestCase):
 
     def test_the_story_does_not_give_away_what_must_be_asked(self):
         """물어야 나오는 속사정(300개, 피로 30, 불량률)은 이야기에서 먼저 말하지 않는다."""
-        lines = re.findall(r'\["(?:sales|production|quality|owner|hr|)", "([^"]*)"', self.text)
+        lines = re.findall(r'\["(?:sales|production|quality|owner|hr|rival|rookie|)", "([^"]*)"', self.text)
         self.assertGreater(len(lines), 80)
         for line in lines:
             self.assertNotRegex(line, r"\d+\s*(개|%|퍼센트|만 원)|불량률|성적서|삼백")
+
+    def test_장면_그림과_얼굴이_모두_있고_남는_파일이_없다(self):
+        web = Path(__file__).parent / "web"
+        files = lambda d: {p.stem for p in (web / d).glob("[a-z]*.webp")}
+        self.assertEqual(set(re.findall(r'cg: (?:w\.saved \? )?"(\w+)"', self.text)) | set(re.findall(r'cg: w\.saved \? "\w+" : "(\w+)"', self.text)), files("art"))
+        drawn = re.search(r"const DRAWN = \[(.*?)\]", (web / "draw.js").read_text(encoding="utf-8"))[1]
+        self.assertEqual(set(re.findall(r'"(\w+)"', drawn)), files("faces"))
+        for who in ("rival", "rookie"):
+            self.assertIn(f"{who}: {{name", self.text)
+
+    def test_고른_말은_모두_뒤에서_다시_쓰인다(self):
+        asked = set(re.findall(r'key: "(\w+)", opts', self.text))
+        self.assertEqual(asked, {"letter", "card", "sol", "cha"})
+        for key in asked - {"card"}:  # 명함은 그 자리의 대답만 바꾼다
+            self.assertIn(f'chose("{key}")', self.text)
+
+
+class Hard(unittest.TestCase):
+    """진짜 공장장(어려운 판)과 닷새째의 빚."""
+    setUp, hear_all, show = Server.setUp, Server.hear_all, Server.show
+
+    def start(self, **more):
+        return {**game.load_day(1)["start"], "hard": True, **more}
+
+    def test_고정비가_날마다_나가고_쉬운_판에는_없다(self):
+        d = game.open_day(1)
+        easy, hard = game.settle(d, d["start"], 300, "normal"), game.settle(d, self.start(), 300, "normal")
+        self.assertEqual(easy["profit"] - hard["profit"], game.HARD["upkeep"])
+        self.assertEqual((easy["upkeep"], easy["lost"], "hard" in easy["end"]), (0, None, False))
+        self.assertTrue(hard["end"]["hard"])
+
+    def test_한계를_넘으면_그날로_멈춘다(self):
+        d = game.open_day(1)
+        for more, plan, kind in (({"cash": 0}, (0, "normal"), "cash"), ({"trust": 40}, (0, "normal"), "trust"), ({"fatigue": 65}, (400, "overtime"), "fatigue")):
+            with self.subTest(kind):
+                self.assertEqual(game.settle(d, self.start(**more), *plan)["lost"]["kind"], kind)
+                self.assertIsNone(game.settle(d, {**d["start"], **more}, *plan)["lost"])  # 쉬운 판은 멈추지 않는다
+        self.assertIsNone(game.settle(d, self.start(fatigue=game.HARD["fatigue"] - 16), 380, "overtime")["lost"])
+
+    def test_마지막_날은_멈추지_않고_빚과_심사로_따진다(self):
+        d = game.open_day(5, {**self.start(cash=100_000), "outcome": "done"})
+        r = game.settle(d, self.start(cash=100_000, trust=20), 0, "normal")
+        self.assertIsNone(r["lost"])
+        w = game.judge_week(d, r)
+        self.assertEqual((w["saved"], w["paid"], w["contract"], w["title"]), (False, False, False, "공장을 떠나보낸 공장장"))
+        cuts = game.ending(d, r, [{"day": 5, "made": 0, "defects": 0, "trust_reason": r["trust_reason"]}], w)
+        self.assertEqual(cuts[0]["title"], "낯선 간판")
+        self.assertEqual(cuts[3]["title"], "작은 사무실")
+
+    def test_빚은_돈으로_갚거나_계약으로_미룬다(self):
+        d = game.open_day(5, {**self.start(), "outcome": "done"})
+        base = {"promise": d["order"]["split_min"], "delivered": 1, "short": 0, "mode": "rest", "invest": None}
+        for cash, tired, want in ((game.HARD["debt"], 90, (True, True, False)), (0, 0, (False, True, True)), (game.HARD["debt"] - 1, 90, (False, False, False))):
+            w = game.judge_week(d, {**base, "end": self.start(cash=cash, fatigue=tired)})
+            self.assertEqual((w["paid"], w["saved"], w["contract"]), want)
+
+    def test_합격선이_높아지고_부장들도_그대로_말한다(self):
+        for now, tired, bad in ((self.start(), 20, 3), (game.load_day(1)["start"], 30, 4)):
+            d = game.open_day(5, {**now, "outcome": "done"})
+            self.assertEqual((d["final"]["fatigue"], d["final"]["defect_pct"]), (tired, bad))
+            self.assertIn(f"피로가 {tired} 이하", d["agents"]["production"]["secret"])
+            self.assertIn(f"불량률 {bad}% 이하", d["agents"]["quality"]["secret"])
+
+    def test_난이도를_고르고_다시_해도_이어진다(self):
+        self.assertFalse(server.view(self.g)["hard"])
+        server.again(self.g, {"day": 1, "hard": True})
+        self.assertTrue(server.view(server.G)["hard"])
+        self.assertEqual(server.view(server.G)["debt"], game.HARD["debt"])
+        for body in ({}, {"day": 1}):
+            server.again(server.G, body)
+            self.assertTrue(server.G["now"]["hard"])
+        server.again(server.G, {"day": 1, "hard": False})
+        self.assertFalse(server.view(server.G)["hard"])
+        for bad in ("yes", 1, None):
+            with self.assertRaises(ValueError):
+                server.again(server.G, {"day": 1, "hard": bad})
+
+    def test_멈추면_면접도_다음_날도_없고_그날_아침부터_다시_한다(self):
+        server.again(self.g, {"day": 1, "hard": True})
+        self.g = server.G
+        self.g["now"]["trust"] = 40
+        self.hear_all()
+        self.show(0, "normal")
+        server.decide(self.g, {})
+        v = server.view(self.g)
+        self.assertEqual((v["result"]["lost"]["kind"], v["next_day"], v["candidates"]), ("trust", False, []))
+        self.assertIsNone(server.foresee(self.g))
+        with self.assertRaises(ValueError):
+            server.next_day(self.g, {})
+        server.again(self.g, {})
+        self.assertEqual((server.G["now"]["trust"], server.G["now"]["hard"], server.G["result"]), (40, True, None))
+
+    def test_뻔한_방법으로는_어려운_판을_이기지_못한다(self):
+        """늘 전부 약속하거나, 늘 안전하게만 하거나, 늘 거절하면 공장을 잃는다."""
+        first = lambda d: next(iter(d["modes"]))
+        last = lambda d: list(d["modes"])[-1]
+        for name, plan in (("전부", lambda d: (d["order"]["qty"], last(d))), ("최소", lambda d: (d["order"]["split_min"], first(d))), ("거절", lambda d: (0, first(d)))):
+            now, week = self.start(), None
+            for n in range(1, 6):
+                now = game.overnight(n, now) if n > 1 else now
+                d = game.open_day(n, now if n > 1 else None)
+                r = game.settle(d, now, *plan(d))
+                now = r["end"]
+                if r["lost"]:
+                    break
+            self.assertTrue(r["lost"] or not game.judge_week(d, r)["saved"], name)
+
+    def test_잘하면_빚도_갚고_계약도_딸_수_있다(self):
+        now = self.start()
+        for n, (promise, mode, invest, stock, hired) in enumerate(((500, "repair", None, True, "clerk"), (290, "rest", "lounge", True, None), (440, "express", None, False, "buyer"), (560, "overtime", None, False, None), (540, "overtime", "scanner", False, None)), 1):
+            now = game.overnight(n, now) if n > 1 else now
+            d = game.open_day(n, now if n > 1 else None)
+            r = game.settle(d, now, promise, mode, invest, stock)
+            self.assertIsNone(r["lost"])
+            now = {**r["end"], "staff": r["end"]["staff"] + ([hired] if hired else [])}
+        w = game.judge_week(d, r)
+        self.assertEqual((w["contract"], w["paid"], w["title"]), (True, True, "빚도 갚고 계약도 따낸 공장장"))
 
 
 class Meeting(unittest.TestCase):
@@ -1323,7 +1440,13 @@ class Visitors(unittest.TestCase):
     def test_웹으로_나가는_파일은_정해_둔_것뿐이다(self):
         for path in ("/", "/?from=chat", "/game.js", "/draw.js", "/air.js", "/sound.js", "/story.js"):
             self.assertEqual(self.call(path)[0], 200)
-        for path in ("/server.py", "/start.command", "/plays/", "/._game.js", "/../server.py", "/%2e%2e/server.py", "/web/game.js", "/data/day1.json"):
+        for path in ("/faces/sales.webp", "/art/gate.webp"):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            c.request("GET", path, headers=self.TUNNEL)
+            r = c.getresponse()
+            self.assertEqual((r.status, r.headers["Content-Type"], "max-age" in r.headers["Cache-Control"]), (200, "image/webp", True))
+            c.close()
+        for path in ("/server.py", "/start.command", "/plays/", "/._game.js", "/../server.py", "/%2e%2e/server.py", "/web/game.js", "/data/day1.json", "/faces/", "/faces/../server.py", "/art/none.webp"):
             self.assertEqual(self.call(path)[0], 404)
 
     def test_AI_PC의_주소는_화면으로_가지_않는다(self):

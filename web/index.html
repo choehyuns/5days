@@ -13,7 +13,12 @@
 [hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--wall);color:var(--on);font:16px/1.5 var(--gothic);word-break:keep-all}
-canvas{image-rendering:pixelated}
+canvas{image-rendering:pixelated}canvas.pic{image-rendering:auto}
+#cg{position:absolute;inset:0;z-index:2;background:#14101f center/cover no-repeat;opacity:0;transition:opacity .7s;pointer-events:none}#cg.on{opacity:1}#cg.on::after{content:"";position:absolute;inset:0;background:linear-gradient(#14101f99,#14101f00 22%,#14101f00 60%,#14101fcc)}
+#dPicks{grid-column:2;display:flex;flex-direction:column;gap:6px;margin:4px 0 14px}#dPicks[hidden]{display:none}#dPicks button{text-align:left}
+#levels{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}#levels[hidden]{display:none}#levels button{width:270px;padding:10px 16px 14px;text-align:left}#levels b{display:block;font-size:19px}#levels small{display:block;font-size:14px;line-height:1.45;font-weight:500}
+#owe{margin-left:10px;font-size:14px;color:var(--on-dim);white-space:nowrap}#owe.ok{color:#2f836d}
+#lost{margin:0 0 8px;padding:10px 14px;background:#fbe3dc;box-shadow:0 0 0 3px var(--seal);line-height:1.5}#lost b{color:var(--seal);font-size:19px;margin-right:8px}#lost[hidden]{display:none}
 main{height:100vh;height:100dvh;display:flex;flex-direction:column}
 header,footer{zoom:var(--q);flex:none;position:relative;z-index:7;background:#2f836d;color:#fff}
 header{border-bottom:3px solid var(--line);box-shadow:inset 0 3px 0 #8fd6bf,inset 0 5px 0 #4a9f86,inset 0 -4px 0 #1f5d4b;display:grid;grid-template-columns:1fr minmax(0,auto) 1fr;gap:16px;align-items:stretch;padding:0 16px;min-height:44px}
@@ -81,7 +86,8 @@ input[type=text]{font:inherit;min-height:44px;flex:1;min-width:180px;padding:7px
 /* 대화창 */
 #dialog,.panel{zoom:var(--p)}
 #dialog{position:absolute;left:0;right:0;bottom:12px;margin:0 auto;width:calc(min(992px,var(--pw)) - 24px);box-shadow:var(--edge),inset 0 0 0 3px #fff,inset 0 0 0 5px #7fbfa9;display:grid;grid-template-columns:148px 1fr auto;gap:0 22px;min-height:167px;background:var(--steel);z-index:3}
-#face{width:144px;height:162px;grid-row:1/6;align-self:end;margin:6px 0 0 6px}
+#face{width:144px;height:162px;grid-row:1/7;align-self:end;margin:6px 0 0 6px}
+@media(min-width:721px){#dialog:not(.told):has(#face.pic){grid-template-columns:214px 1fr auto}#face.pic{width:207px;height:230px;margin:-62px 0 6px 6px;box-shadow:0 0 0 3px #fff,0 0 0 6px var(--line)}}
 #dWho,#dAsked,#dText,#dPast{grid-column:2}
 #dWho{padding-top:14px}
 #dWho b{font-size:18px}
@@ -149,7 +155,7 @@ input[type=text]{font:inherit;min-height:44px;flex:1;min-width:180px;padding:7px
 #iNew{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;margin:0 0 16px;padding:12px;background:#fff3d9;box-shadow:0 0 0 3px var(--line)}
 #intro.busy{padding:16px 28px;width:min(94%,820px)}#intro.busy h2{margin-bottom:6px}#intro.busy #iStory{font-size:16px;line-height:1.5;margin:8px 0}#intro.busy #iNew,#intro.busy #iEvent{margin:8px 0 10px;padding:8px 12px}#intro.busy #iEvent p{margin-top:3px;line-height:1.45}
 #iNew canvas{width:96px;height:108px}#intro.busy #iNew canvas{width:64px;height:72px}#iNew b{font-size:18px}#iNew p{margin:4px 0 0}
-#title{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:16px;background:radial-gradient(ellipse 62% 60% at 50% 52%,#1a1430b0,#1a143040 70%,#1a143000);color:#fffdf2}
+#title{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:16px;background:radial-gradient(ellipse 62% 60% at 50% 52%,#1a1430b0,#1a143040 70%,#1a143000),url(/art/gate.webp) center/cover;color:#fffdf2}
 #logo{width:auto;height:min(34vh,300px);max-width:92vw;object-fit:contain;filter:drop-shadow(0 10px 0 #0004);animation:drop .7s cubic-bezier(.2,1.3,.4,1) both}
 #title p{margin:0;text-shadow:0 2px 0 #1a1430,0 0 12px #1a1430}
 #tLine{font-size:clamp(19px,2.4vw,30px);font-weight:800}#tDesc{font-size:clamp(14px,1.4vw,18px);max-width:34em}#tNote{font-size:13px;opacity:.85}
@@ -307,7 +313,7 @@ legend{padding:0;margin-bottom:3px}
   #dAsked{grid-row:2;font-size:14px;line-height:1.4;max-height:4.2em;overflow:auto}
   #dText,#dPast,#dialog .row{grid-column:1/-1;margin-left:14px}
   #dText{margin-top:10px;font-size:17px}
-  #dStamp{grid-column:3;grid-row:1/3;align-self:center;margin:0;width:80px;height:80px}
+  #dPicks{grid-column:1/-1;margin:4px 10px 8px}#dStamp{grid-column:3;grid-row:1/3;align-self:center;margin:0;width:80px;height:80px}
   #dStamp .stamp{zoom:1.1}
 }
 </style>
@@ -321,6 +327,7 @@ legend{padding:0;margin-bottom:3px}
     <div id="stage">
       <canvas id="cv" role="img" aria-label="비스듬히 내려다본 공장과 사무실. 사람이나 상황판을 눌러 말을 겁니다."></canvas>
       <div id="labels" aria-hidden="true"></div>
+      <div id="cg" aria-hidden="true"></div>
       <div id="storyTop" hidden><b id="storyWhen"></b><span id="storyWhere"></span></div>
     </div>
     <p id="msg" role="alert" hidden></p>
@@ -330,6 +337,10 @@ legend{padding:0;margin-bottom:3px}
       <p id="tDesc">세 부장의 말은 다 맞는데, 서로 어긋난다. 듣고, 묻고, 결정하세요.</p>
       <div id="tPips" role="img"></div>
       <button class="go" id="tGo"></button>
+      <div id="levels" role="group" aria-label="난이도 고르기" hidden>
+        <button class="go" id="lvHard"><b>진짜 공장장</b><small id="lvHardText"></small></button>
+        <button id="lvEasy"><b>견습 공장장</b><small>어떤 선택을 해도 닷새를 끝까지 봅니다. 처음이거나 이야기만 보고 싶을 때.</small></button>
+      </div>
       <p id="tNote">부장들의 말은 AI가 그 자리에서 짓습니다. 소리가 납니다.</p>
     </section>
     <div id="dayCard" hidden aria-hidden="true"><canvas id="cardText"></canvas><p id="cardSub"></p></div>
@@ -343,6 +354,7 @@ legend{padding:0;margin-bottom:3px}
       <p id="dAsked"></p>
       <p id="dText" aria-live="polite"></p>
       <div id="dPast" hidden></div>
+      <div id="dPicks" role="group" aria-label="내가 할 말 고르기" hidden></div>
       <div class="row" id="dChoices">
         <button id="dAsk" class="go"></button>
         <button id="dHire"></button>
@@ -367,6 +379,7 @@ legend{padding:0;margin-bottom:3px}
       <div id="iNew" hidden></div>
       <p id="iStory"></p>
       <div id="iEvent" hidden></div>
+      <p id="iDebt"></p>
       <div id="iHelp">
       <p><b>영업부장, 생산부장, 품질부장</b>의 말을 들으세요. 사람이나 이름표를 누르면 바로 대화가 열리고, 대화하다가 다른 사람을 눌러도 바로 넘어갑니다. 세 사람은 원하는 것이 서로 다르고, 묻기 전에는 꺼내지 않는 속사정이 있습니다. 영업부장에게 <b>나눠 보내도 되는지</b> 물으면 거래처의 답을 받아 오고, 합의한 것은 정산에 반영됩니다. 질문은 하루에 <b id="iAsk"></b>번뿐입니다.</p>
       <p>다 들었으면 뒤쪽 벽의 <b>상황판</b>을 눌러 작업지시서를 쓰세요. 세 사람이 읽고 결재란에 찬성, 조건부, 반대 도장을 찍습니다. 고쳐서 한 번 더 보여 주거나, 반대를 무릅쓰고 확정할 수 있습니다.</p>
@@ -411,6 +424,7 @@ legend{padding:0;margin-bottom:3px}
         <div><h2 class="docTitle">생산일보</h2><p id="endTitle"></p></div>
         <table class="approval" id="endApproval" aria-label="결재란"></table>
       </div>
+      <p id="lost" role="alert" hidden></p>
       <div class="cols">
         <table id="ledger" class="ledger"></table>
         <div>
@@ -487,7 +501,7 @@ legend{padding:0;margin-bottom:3px}
     <div class="board">
       <div id="quest" class="bar"><span id="questText"></span></div>
       <div id="sceneHud" class="bar" hidden><span id="clock"></span><span>생산 <b id="hMade"></b>개</span><span>불량 <b id="hBad"></b>개</span><span id="hShip"></span><span id="note"></span></div>
-      <div style="display:flex;flex-wrap:wrap;gap:0 14px"><dl id="status"></dl><span id="cashBox"><canvas id="coin"></canvas><span id="cash"></span></span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:0 14px"><dl id="status"></dl><span id="cashBox"><canvas id="coin"></canvas><span id="cash"></span><span id="owe"></span></span></div>
     </div>
     <div class="acts right"><button id="skip" hidden>건너뛰기</button><button id="goNext" hidden>다음 날로</button></div>
   </footer>
@@ -510,7 +524,7 @@ legend{padding:0;margin-bottom:3px}
 <script src="/sound.js"></script>
 <script src="/story.js"></script>
 <script>  // 이야기 파일을 받지 못했으면(다시 켜지 않은 이전 서버) 이야기 없이 진행한다
-if (typeof playTale === "undefined") Object.assign(window, {tale: null, actors: [], CAST: {}, FACE: {}, EMOTE: {}, told: {on: false, clear() {}}, toTell: () => false, playTale: () => Promise.resolve(true), endTale() {}, crewGone: () => false});
+if (typeof playTale === "undefined") Object.assign(window, {man: n => String(n), tale: null, actors: [], CAST: {}, FACE: {}, EMOTE: {}, CG: {show() {}}, told: {on: false, clear() {}}, toTell: () => false, playTale: () => Promise.resolve(true), endTale() {}, crewGone: () => false});
 </script>
 <script src="/game.js"></script>
 </body>

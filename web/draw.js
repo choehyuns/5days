@@ -37,6 +37,54 @@ function onR(c, x, y, z, u, v, w, h, color) {
 }
 const noise = n => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };  // 늘 같은 무늬가 나오는 가짜 난수
 
+// ───────── 곱게 다듬기 ─────────
+// 큰 점으로 찍은 그림을 두 배로 촘촘하게 다시 만든다. 계단을 반으로 깎고, 위에서 드는 빛과 아래 그늘, 재질의 결을 점 하나씩 얹는다.
+const FINE = 2;
+const grain = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263); n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
+const smoothGrain = (x, y) => { const a = Math.floor(x), b = Math.floor(y), u = x - a, v = y - b, s = u * u * (3 - 2 * u), t = v * v * (3 - 2 * v); return (grain(a, b) * (1 - s) + grain(a + 1, b) * s) * (1 - t) + (grain(a, b + 1) * (1 - s) + grain(a + 1, b + 1) * s) * t; };
+function doubled(img) {  // 비스듬한 계단을 반으로 깎으며 두 배로 키운다
+  const w = img.width, h = img.height, src = new Uint32Array(img.getContext("2d").getImageData(0, 0, w, h).data.buffer), out = new Uint32Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, p = src[i], a = y ? src[i - w] : p, b = x < w - 1 ? src[i + 1] : p, c = x ? src[i - 1] : p, d = y < h - 1 ? src[i + w] : p, o = y * 4 * w + x * 2;
+    out[o] = c === a && c !== d && a !== b ? a : p; out[o + 1] = a === b && a !== c && b !== d ? b : p;
+    out[o + 2 * w] = d === c && d !== b && c !== a ? c : p; out[o + 2 * w + 1] = b === d && b !== a && d !== c ? d : p;
+  }
+  return {w: w * 2, h: h * 2, px: out};
+}
+const pack3 = (r, g, b, a) => (a << 24 | Math.max(0, Math.min(255, b)) << 16 | Math.max(0, Math.min(255, g)) << 8 | Math.max(0, Math.min(255, r))) >>> 0;
+function canvasOf(w, h, px) {
+  const out = document.createElement("canvas"); out.width = w; out.height = h;
+  out.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0);
+  return out;
+}
+const INK = 0xff3d2a2f;  // LINE과 같은 빛깔
+function finish(img) {
+  const {w, h, px} = doubled(img), out = new Uint32Array(px);
+  const at = (x, y) => x < 0 || y < 0 || x >= w || y >= h ? 0 : px[y * w + x];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, p = px[i], al = p >>> 24;
+    if (!al) continue;
+    const up = at(x, y - 1), dn = at(x, y + 1), lf = at(x - 1, y), rt = at(x + 1, y);
+    if (p === INK) {  // 바깥선은 곁의 빛깔을 머금게 한다. 위쪽 선은 옅게
+      const q = [dn, up, lf, rt].find(v => v >>> 24 && v !== INK);
+      if (q) { const bright = Math.max(q & 255, q >> 8 & 255, q >> 16 & 255), k = (q === dn ? 0.34 : 0.22) * Math.min(1, 210 / bright); out[i] = pack3(47 + ((q & 255) - 47) * k | 0, 42 + ((q >> 8 & 255) - 42) * k * 0.86 | 0, 61 + ((q >> 16 & 255) - 61) * k * 0.86 | 0, al); }
+      continue;
+    }
+    let r = p & 255, g = p >> 8 & 255, b = p >> 16 & 255, m = 1, warm = 0;
+    if (up === INK || !(up >>> 24)) { m += 0.13; warm = 8; } else if (up !== p && lum(up) < lum(p) - 18) m -= 0.1;  // 위가 트이면 빛, 덮이면 그늘
+    if (dn === INK || !(dn >>> 24)) { m -= 0.16; warm -= 6; }
+    if (lf === INK) m += 0.05;
+    if (rt === INK) m -= 0.09;
+    const green = g > r * 1.15 && g > b * 1.32, wood = r > g * 1.12 && g > b * 1.2 && r > 110 && r < 235;
+    m += (grain(x, y) - 0.5) * (green ? 0.2 : 0.035);
+    if (green) m += (smoothGrain(x / 2.2, y / 1.7) - 0.5) * 0.36;
+    else if (wood) m += (smoothGrain(x / 7 + y / 9, y / 1.3 - x / 2.6) - 0.5) * 0.12;
+    out[i] = pack3(r * m + warm | 0, g * m + warm * 0.6 | 0, b * m - warm * 0.4 | 0, al);
+  }
+  return canvasOf(w, h, out);
+}
+const lum = p => p >>> 24 ? (p & 255) * 0.3 + (p >> 8 & 255) * 0.59 + (p >> 16 & 255) * 0.11 : 0;
+
 // 한 번 그린 그림은 담아 두고 다시 쓴다. 바깥에는 진한 선을 자동으로 두른다
 const cache = new Map();
 function sprite(key, w, h, ax, ay, paint, line = LINE) {
@@ -57,13 +105,14 @@ function sprite(key, w, h, ax, ay, paint, line = LINE) {
       if (!solid[i] && ((x && solid[i - 1]) || (x < w - 1 && solid[i + 1]) || (y && solid[i - w]) || (y < h - 1 && solid[i + w]))) c.fillRect(x, y, 1, 1);
     }
   }
-  s = {img, ax, ay};
+  s = {img, ax, ay, hd: null};
   cache.set(key, s);
   return s;
 }
 function stampAt(c, s, x, y, flip) {
-  if (!flip) return c.drawImage(s.img, x - s.ax, y - s.ay);
-  c.save(); c.translate(x, y); c.scale(-1, 1); c.drawImage(s.img, -s.ax, -s.ay); c.restore();
+  const pic = c.fine ? s.hd = s.hd || finish(s.img) : s.img, w = s.img.width, h = s.img.height;
+  if (!flip) return c.drawImage(pic, x - s.ax, y - s.ay, w, h);
+  c.save(); c.translate(x, y); c.scale(-1, 1); c.drawImage(pic, -s.ax, -s.ay, w, h); c.restore();
 }
 
 // ───────── 작은 숫자와 아이콘 ─────────
@@ -465,6 +514,8 @@ const LOOKS = {
   hr:         {skin: "#fbd7b8", hair: "#2f2a3a", top: "#a83f55", low: "#862f43", legs: "#3a3448", style: "long", collar: true},
   client:     {skin: "#eebf97", hair: "#8d9199", top: "#43506e", low: "#323c55", legs: "#2f3648", tie: "#3fa287", style: "slick", glasses: true},
   owner:      {skin: "#f3c9a4", hair: "#e9e6df", top: "#8a6a50", low: "#6d523d", legs: "#4a4440", style: "short", scarf: "#c94f3f", brow: "#cfcac0"},
+  rival:      {skin: "#f8cda6", hair: "#23222c", top: "#4a4856", low: "#35333f", legs: "#2b2a35", tie: "#6b4a8f", style: "slick"},
+  rookie:     {skin: "#fbd7b8", hair: "#2b2629", top: "#8fc3e6", low: "#6aa3cc", legs: "#4a6a8f", cap: "#f4f6f8", style: "bob"},
   // 이름 없는 배경 직원
   guide:      {skin: "#fbd7b8", hair: "#b5693a", top: "#2f9c8a", low: "#237b6d", legs: "#2f4a58", style: "pony", scarf: "#ffd23f"},
   office1:    {skin: "#f3c096", hair: "#e0a83c", top: "#e8584a", low: "#bd3e34", legs: "#46526e", style: "curly"},
@@ -607,17 +658,76 @@ const scenes = {};  // 날씨와 낮밤마다 한 번 그려 두는 배경
 let nightLight = null;
 const scenery = (night, look) => scenes[night + look] = scenes[night + look] || backdrop(night, look);
 function backdrop(night, look) {
-  const img = document.createElement("canvas");
-  img.width = WORLD.w; img.height = WORLD.h;
-  const c = img.getContext("2d");
+  const base = document.createElement("canvas");
+  base.width = WORLD.w; base.height = WORLD.h;
+  let c = base.getContext("2d", {willReadFrequently: true});
   paintSky(c, night, look); paintGround(c, look); paintFloor(c);
   c.save(); c.translate(OX, OY);  // 벽 아래가 은은하게 어둡다
   for (const [d, a] of [[1.5, 0.05], [0.9, 0.07], [0.4, 0.1]]) { c.globalAlpha = a; flat(c, 0, 0, 0, COLS, d, "#3a2440"); flat(c, 0, 0, 0, d, ROWS, "#3a2440"); }
   c.globalAlpha = 1; c.restore();
-  paintWalls(c, night);
+  const img = weave(base, look), wall = document.createElement("canvas");
+  wall.width = WORLD.w; wall.height = WORLD.h;
+  paintWalls(wall.getContext("2d", {willReadFrequently: true}), night);
+  c = img.getContext("2d"); c.fine = true; c.scale(FINE, FINE); c.imageSmoothingEnabled = false;
+  c.drawImage(finish(wall), 0, 0, WORLD.w, WORLD.h);
   for (let i = ROWS; i < 44; i++) hedge(c, 0, i, look);
   for (let i = COLS + 7; i < 44; i++) hedge(c, i, 0, look);
   return img;
+}
+// 바닥의 결: 마루에는 나뭇결, 작업장에는 긁힌 자국과 얼룩, 마당에는 풀잎 하나하나
+function weave(base, look) {
+  const {w, h, px} = doubled(base), out = new Uint32Array(px), snow = look === "눈" || look === "갠 눈", wet = look === "비";
+  for (let py = 0; py < h; py++) for (let qx = 0; qx < w; qx++) {
+    const p = (qx / 2 - OX) / HW, q = (py / 2 - OY) / HH, x = (p + q) / 2, y = (q - p) / 2;
+    if (y < 0 && x < COLS || x < 0 && y < ROWS || q < 0) continue;
+    const i = py * w + qx, v = px[i]; let m = 1, r = v & 255, g = v >> 8 & 255, b = v >> 16 & 255;
+    if (inRoom(x, y)) {
+      const hall = x > 4 && x < SPLIT - 1 && y > 14;
+      if (x < SPLIT && !hall && r > g * 1.15) {  // 마루
+        const board = Math.floor(y * 4), t = smoothGrain(x * 2.4 + grain(board, 7) * 40, y * 34), knot = smoothGrain(x * 1.6 + board * 3.1, y * 8);
+        m += (t - 0.5) * 0.24 + (smoothGrain(x * 0.7, y * 0.7) - 0.5) * 0.12; if (knot > 0.86) m -= 0.13;
+        const seam = y * 4 - board; if (seam < 0.09) m -= 0.17; else if (seam < 0.2) m += 0.07;
+      } else if (r > 150 && Math.abs(r - b) < 40) {  // 돌과 철판
+        m += (smoothGrain(x * 1.3, y * 1.3) - 0.5) * 0.13 + (grain(qx, py) - 0.5) * 0.05;
+        const scratch = smoothGrain(x * 1.1 + 50, y * 22); if (scratch > 0.84) m += 0.07; else if (scratch < 0.13) m -= 0.08;
+        const oil = smoothGrain(x * 0.55 + 9, y * 0.55 + 4); if (x > SPLIT && oil > 0.7) m -= (oil - 0.7) * 0.55;
+      } else m += (grain(qx, py) - 0.5) * 0.09 + ((qx + py) & 1 ? 0.025 : -0.025);  // 융단의 올
+    } else if (g > r * 1.04 && g > b * 1.15) {  // 풀밭: 넓은 얼룩 위에 잔 얼룩
+      const t = smoothGrain(x * 0.62, y * 0.62), f = smoothGrain(x * 3.1 + 20, y * 3.1);
+      m += (t - 0.5) * 0.42 + (f - 0.5) * 0.24 + (grain(qx, py) - 0.5) * 0.12;
+      if (t < 0.42) { r *= 0.86; b *= 1.02; } else if (t > 0.62) { r *= 1.1; b *= 0.9; }
+    } else m += (smoothGrain(x * 1.7, y * 1.7) - 0.5) * (snow ? 0.06 : 0.15) + (grain(qx, py) - 0.5) * (snow ? 0.03 : 0.11);  // 길과 눈
+    out[i] = pack3(r * m | 0, g * m | 0, b * m | 0, 255);
+  }
+  if (!snow) for (let n = 0; n < 52000; n++) {  // 풀잎. 아래로 갈수록 앞에 그린다
+    const py = Math.floor(n / 52000 * (h - 8)) + 6, qx = 2 + Math.floor(grain(n, 3) * (w - 4)), p = (qx / 2 - OX) / HW, q = (py / 2 - OY) / HH, x = (p + q) / 2, y = (q - p) / 2;
+    if (q < 0 || x < 0 || y < 0 || inRoom(x, y) || inRoom(x - 0.35, y) || inRoom(x, y - 0.35)) continue;
+    const v = px[py * w + qx], r = v & 255, g = v >> 8 & 255, b = v >> 16 & 255;
+    if (!(g > r * 1.04 && g > b * 1.15)) continue;
+    const t = smoothGrain(x * 0.62, y * 0.62), long = 2 + Math.floor(grain(n, 5) * (t > 0.5 ? 5 : 3)), lean = grain(n, 9) > 0.5 ? 1 : -1, tone = 0.66 + grain(n, 11) * 0.62 + (t - 0.5) * 0.3;
+    for (let k = 0; k < long; k++) { const z = tone + k * 0.055, xx = qx + (k > 2 ? lean : 0); out[(py - k) * w + xx] = pack3(r * z * (tone > 1 ? 1.08 : 0.9) | 0, g * z | 0, b * z * 0.84 | 0, 255); }
+    if (k9(n) && look !== "비") for (const [a, e] of [[0, 0], [1, 0], [0, -1], [1, -1]]) out[(py - long + e) * w + qx + a] = [0xffffffff, 0xff4dd8ff, 0xffb09eff, 0xffe8b0c8][n & 3];
+  }
+  return canvasOf(w, h, out);
+}
+const k9 = n => grain(n, 21) > 0.985;
+// 가구와 기계가 바닥에 드리우는 그늘. 창 쪽에서 빛이 들어 오른쪽 아래로 눕고, 바닥에 닿은 곳은 더 짙다
+const shadeOf = {};
+function shades(lounge) {
+  if (shadeOf[lounge]) return shadeOf[lounge];
+  const img = document.createElement("canvas"); img.width = WORLD.w * FINE; img.height = WORLD.h * FINE;
+  const c = img.getContext("2d"); c.scale(FINE, FINE);
+  const path = pts => { c.beginPath(); pts.forEach(([x, y], i) => c[i ? "lineTo" : "moveTo"](isoX(x, y), isoY(x, y))); c.closePath(); };
+  path([[0, 0], [COLS, 0], [COLS, ROWS], [0, ROWS]]); c.clip();
+  const all = [...FIXED, ...(lounge ? REST.lounge : REST.old)].map(([name, x, y]) => ({x, y, w: THINGS[name].w, d: THINGS[name].d, tall: /shelf|book|vend|locker|plant/i.test(name) ? 1 : 0.55}));
+  for (const no in MACHINES) all.push({...MACHINES[no], w: 2, d: 2, tall: 1.1});
+  all.push({x: BELT.x1, y: BELT.y, w: BELT.x2 - BELT.x1 + 1, d: 1, tall: 0.4}, {...PALLET, w: 2, d: 2, tall: 0.4});
+  c.fillStyle = "#2a1a3c";
+  for (const [grow, alpha] of [[1, 0.1], [0.72, 0.09], [0.42, 0.1]]) { c.globalAlpha = 1; const one = document.createElement("canvas"); one.width = img.width; one.height = img.height; const k = one.getContext("2d"); k.scale(FINE, FINE); k.fillStyle = "#2a1a3c";
+    for (const {x, y, w, d, tall} of all) { const s = tall * grow; k.beginPath(); [[x, y + d], [x, y], [x + w, y], [x + w + s, y + s * 0.35], [x + w + s, y + d + s * 0.35], [x + s, y + d + s * 0.35]].forEach(([p, q], i) => k[i ? "lineTo" : "moveTo"](isoX(p, q), isoY(p, q))); k.closePath(); k.fill(); }
+    c.globalAlpha = alpha; c.drawImage(one, 0, 0, WORLD.w, WORLD.h); }
+  c.globalAlpha = 0.2; for (const {x, y, w, d} of all) { const g = 0.09; path([[x - g, y - g], [x + w + g, y - g], [x + w + g, y + d + g], [x - g, y + d + g]]); c.fill(); }
+  return shadeOf[lounge] = img;
 }
 let lampLight = null;
 function makeNight(more = []) {  // 밤: 푸른 판 위에 등불 자리만 밝게 계단으로 도려낸 뒤 곱한다
@@ -630,9 +740,11 @@ function makeNight(more = []) {  // 밤: 푸른 판 위에 등불 자리만 밝�
   return img;
 }
 function drawWorld(c, w, cam) {
-  c.setTransform(1, 0, 0, 1, -cam.x, -cam.y);
-  c.drawImage(scenery(w.night > 0.5, w.sky), 0, 0);
+  c.fine = true; c.imageSmoothingEnabled = false;
+  c.setTransform(FINE, 0, 0, FINE, -cam.x * FINE, -cam.y * FINE);
+  c.drawImage(scenery(w.night > 0.5, w.sky), 0, 0, WORLD.w, WORLD.h);
   c.save(); outside(c, cam); drawSkyLife(c, w, cam); c.restore();
+  c.drawImage(shades(w.owned.includes("lounge")), 0, 0, WORLD.w, WORLD.h);
   drawBeams(c, w);
   if (w.hot === null) {  // 상황판에 마우스를 올렸을 때
     c.save(); c.translate(OX, OY);
@@ -670,7 +782,7 @@ function drawWorld(c, w, cam) {
   drawAir(c, w, cam);
   drawGlow(c, w);
   for (const f of w.floats) {  // 떠오르는 숫자
-    const pic = floater(f.icon, f.text, f.color), half = Math.round(pic.img.width / 2) + 2, right = cam.x + c.canvas.width;
+    const pic = floater(f.icon, f.text, f.color), half = Math.round(pic.img.width / 2) + 2, right = cam.x + c.canvas.width / FINE;
     let x = Math.round(isoX(f.x, f.y));
     if (x > cam.x - 10 && x < right + 10) x = Math.max(cam.x + half, Math.min(right - half, x));  // 화면 가장자리에서 숫자가 잘리지 않게
     const y = Math.round(isoY(f.x, f.y) - f.z - (w.still ? 0 : f.age * 16));
@@ -679,7 +791,34 @@ function drawWorld(c, w, cam) {
 }
 
 // ───────── 5. 대화창 초상화 (48 × 54점) ─────────
+// 그림 얼굴: /faces/이름.webp 한 장에 표정 다섯(무표정, 웃음, 화남, 슬픔, 놀람)이 나란히 있다. 받기 전이거나 없으면 아래의 도트 얼굴을 쓴다
+const PORTRAITS = {}, MOODS = ["", "smile", "angry", "sad", "shock"];
+const TINT = {sales: "#cfe6f5", production: "#ffe2b8", quality: "#cfeedd"};
+function portrait(look) {
+  if (!(look in PORTRAITS)) {
+    const im = PORTRAITS[look] = new Image();
+    im.wait = new Set();
+    im.onload = () => { im.ok = true; for (const f of im.wait) f(); im.wait.clear(); };
+    im.src = `/faces/${look}.webp`;
+  }
+  return PORTRAITS[look];
+}
+const DRAWN = ["boss", "sales", "production", "quality", "recorder", "hr", "client", "owner", "rival", "rookie", "mechanic", "clerk", "inspector", "seller", "buyer", "safety", "cook", "driver"];
 function drawFace(canvas, look, mood = "") {  // mood: "", "smile", "angry", "sad", "shock"
+  canvas.dataset.want = look + "/" + mood;
+  if (typeof Image !== "undefined" && DRAWN.includes(look)) {
+    const im = portrait(look), put = () => {
+      if (canvas.dataset.want !== look + "/" + mood) return;  // 그사이 다른 사람이 말하기 시작했다
+      const n = Math.max(0, MOODS.indexOf(mood)), q = im.height;
+      canvas.width = 270; canvas.height = 300; canvas.classList.add("pic");
+      const c = canvas.getContext("2d");
+      c.drawImage(im, n * q + q * 0.05, 0, q * 0.9, q, 0, 0, 270, 300);
+      if (TINT[look]) { c.globalCompositeOperation = "multiply"; c.globalAlpha = 0.18; c.fillStyle = TINT[look]; c.fillRect(0, 0, 270, 300); c.globalCompositeOperation = "source-over"; c.globalAlpha = 1; }
+    };
+    if (im.ok) return put();
+    im.wait.add(put);
+  }
+  canvas.classList.remove("pic");
   const L = LOOKS[look] || LOOKS.worker, w = 48, h = 54;
   canvas.width = w; canvas.height = h;
   const c = canvas.getContext("2d");
