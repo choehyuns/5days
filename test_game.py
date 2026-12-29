@@ -1601,6 +1601,25 @@ class FiveDays(unittest.TestCase):
             ai_on(self, side_effect=['{"stance": "반대", "text": "직원 피로는 이미 한계입니다."}', '{"stance": "찬성", "text": "좋습니다."}'])
             self.assertEqual(agents.review(d, "production", 260, "overtime", 0, [], False)["stance"], want)
 
+    def test_다_못_만드는_날에_만들_방법이_있다고_하면_다시_시킨다(self):
+        d = game.open_day(3, state(owed=200, owned=["machine"]))
+        qty, top = d["order"]["qty"], max(m["capacity"] for m in d["modes"].values())
+        self.assertGreater(qty, top)
+        self.assertIn(f"{qty}개는 어떤 방식으로도", " ".join(d["agents"]["production"]["facts"]))
+        for text, off in ((f"오늘 {qty}개를 만들 수 있는 방법은 급송 후 잔업뿐입니다.", True), (f"{qty}개를 완료해야 하며, 잔업으로 가동해야만 가능합니다.", True),
+                          (f"{qty}개는 불가능합니다. 잔업하면 {top}개까지 만들 수 있습니다.", False), (f"오늘 {qty}개를 다 만들 수는 없습니다.", False)):
+            self.assertEqual(bool(agents.off_total(d, 0, text)), off, text)
+        ai_on(self, side_effect=[f'{{"text": "{qty}개를 만들 수 있는 방법은 잔업뿐입니다."}}', f'{{"text": "{qty}개는 무리입니다."}}'])
+        self.assertEqual(agents.opinion(d, "production")["text"], f"{qty}개는 무리입니다.")
+
+    def test_잔업_없이는_못_채우는데_된다고_하면_다시_시킨다(self):
+        d = game.open_day(2, state(owed=200))
+        early = agents.by_five(d, 0, None)
+        for text, off in (("잔업 없이도 약속한 수량은 충족할 수 있습니다.", True), ("잔업 없이 충분히 됩니다.", True), ("잔업 없이는 만들 수 없습니다.", False), ("잔업 없는 방식으로 바꾸면 따르겠습니다.", False)):
+            self.assertEqual(bool(agents.off_fact(d, "production", early + 1, 999, text, None, early)), off, text)
+            self.assertIsNone(agents.off_fact(d, "production", early, 999, text, None, early))
+        self.assertGreater(agents.by_five(d, 0, "machine"), early)  # 오늘 고친 기계도 셈한다
+
     def test_만들_수_없는_수량을_된다고_장담하면_다시_시킨다(self):
         d = game.open_day(5, state())
         for text, off in (("729개는 충분히 가능합니다.", True), ("490개를 완성할 수 있는 가능성이 있습니다.", True), ("오늘 490개를 확실히 완성할 수 있다는 점에서 좋습니다.", True), ("잔업 없이 제시간에 완료 가능합니다.", True), ("현장의 현실과 맞아떨어집니다.", True), ("완료 불가능합니다.", False), ("완성할 수 있다는 말씀은 틀립니다.", False), ("거래처와의 약속이 먼저입니다.", False), ("그 수량은 불가능합니다.", False)):

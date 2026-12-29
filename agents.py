@@ -216,7 +216,7 @@ def morning_news(day):
 
 
 # ───────── 1. 첫 대사 ─────────
-def opinion(day, key):
+def opinion(day, key, stock=0):
     """공장장이 다가와 말을 걸었을 때의 첫 대사. 자기 부서의 사실만 알고, 속사정은 받지 않는다."""
     agent = day["agents"][key]
     system = _role(agent, _today(day))
@@ -237,6 +237,15 @@ def opinion(day, key):
                 text = raw
             said = {n for n in re.findall(r"([\d,]+)\s*개(?!월)", text)} - {str(day["order"].get("free", 0))}
             return "몇 개를 만들지는 네가 정할 일이 아니다. 개수는 하나도 말하지 않는다" if said else {"text": text} if text else None
+    if key == "production" and day["order"]["qty"] > max(m["capacity"] for m in day["modes"].values()) + stock:
+        user += '\nJSON으로만 답한다: {"text": "공장장에게 하는 말"}'
+
+        def read(raw):
+            try:
+                text = json.loads(raw)["text"].strip()
+            except (ValueError, KeyError, TypeError, AttributeError):
+                text = raw
+            return off_total(day, stock, text) or ({"text": text} if text else None)
     return speak(system, user, {"text": agent["script"]}, system + user, read, schema=SAY if read else None, card=card(agent["name"], key, "첫 대사", key, *known(day, key)))
 
 
@@ -409,10 +418,30 @@ TIRED = re.compile(r"피로[^.,]{0,12}(?:이미|한계에|넘었|심각|심한|�
 SURE = re.compile(r"충분히 (?:가능|만들|완료|보낼)|(?:무리 없이|문제없이) (?:만들|생산|완료|완성|처리)|(?:완성|완료|달성|만들|생산|처리)할? 수 있(?:습|어|는 가능|으니|을 것|다는 점에서)|(?:처리|완료|달성|생산|납품) 가능(?:합|하니|하므로|하며|하고|해)|현실과도? 맞아")
 
 
-def off_fact(day, key, promise, can, text, after=None):
+NO_NIGHT = re.compile(r"잔업 (?:없이|안 하고)도?[^.]{0,30}(?:수 있(?:습|어|으니|고|을 것)|가능(?:합|하니|하므로|하며|하고|해)|충분(?:합|히))")
+ALL_DONE = re.compile(r"(?:만들|완료|생산|맞추|맞출|보낼|보내|달성|처리|채우)[^.]{0,12}(?:방법은|수 있(?:는|습|어|으니|고)|가능(?:합|하니|하므로|하며|하고|해)|려면)|야만 가능")
+
+
+def by_five(day, stock, invest):
+    """잔업 없이 오늘 보낼 수 있는 가장 많은 수량. 오늘 하는 투자까지 셈한다."""
+    plans = [game.plan_mode(day, k, invest) for k in day["modes"]]
+    return max([m["capacity"] for m in plans if m["fatigue"] <= 0] or [0]) + stock
+
+
+def off_total(day, stock, text):
+    """생산부장의 첫 대사가 오늘 다 만들 수 없는 주문을 다 만들 방법이 있다고 하면 무엇이 틀렸는지 돌려준다."""
+    qty, top = day["order"]["qty"], max(m["capacity"] for m in day["modes"].values()) + stock
+    if qty > top and any(re.search(rf"(?<!\d){qty}개", x) and ALL_DONE.search(x) and not re.search("없|불가|못|무리|안 됩|어렵", x) for x in re.split(r"[.!?]\s*", text)):
+        return f"오늘은 어떤 방식으로도 {qty}개를 다 만들 수 없다. 재고까지 합쳐도 {top}개가 끝이다. {qty}개를 만들 방법이 있다고 말하지 않는다"
+    return None
+
+
+def off_fact(day, key, promise, can, text, after=None, early=None):
     """부장의 말이 코드가 아는 사실과 어긋나면 무엇이 틀렸는지 돌려준다. 의견에는 손대지 않는다."""
     if day.get("carry") and day["fatigue"] < 20 and TIRED.search(text):
         return f"지금 현장 피로는 {day['fatigue']}로 낮은 편이다. 직원들이 이미 지쳤다고 말하지 않는다"
+    if early is not None and promise > early and NO_NIGHT.search(text):  # 회의에서 자기 조건을 내세우다 한계를 잊은 적이 있다
+        return f"잔업 없이는 재고까지 합쳐 {early}개가 끝이라 약속한 {promise}개를 오늘 다 만들 수 없다. 잔업 없이도 된다고 말하지 않는다"
     if key != "production" and promise > can and SURE.search(text):
         return "이 수량을 다 만들 수 있는지는 생산부장이 안다. 네가 만들 수 있다거나 가능하다고 말하지 않는다. 판단은 네 판단 기준대로 한다"
     if after is not None and "final" in day and after <= day["final"]["fatigue"] and re.search(rf"{day['final']['fatigue']}[을를이]?\s*(?:넘|초과)", text):
@@ -451,7 +480,7 @@ def review(day, key, promise, mode, stock, earlier, told, invest=None, stockpile
             return f"약속한 {promise}개는 만들 수 없다. 최대 {can}개다. 판단 기준에 따라 반대해야 한다"
         if out and key != "sales" and promise <= can and m["fatigue"] <= 0 and out["stance"] == "반대" and "잔업" in out["text"]:
             return "이 안은 이미 잔업 없이 제시간에 끝난다. 잔업은 반대하는 까닭이 될 수 없다"
-        return (off_fact(day, key, promise, can, out["text"], after) if out else None) or out
+        return (off_fact(day, key, promise, can, out["text"], after, by_five(day, stock, invest)) if out else None) or out
     return speak(system, user, script, system + user, read, call=[e["name"] for e in earlier], before=[e["text"] for e in earlier],
                  card=card(agent["name"], key, "지시안 판단", key, ("지시안", plan), ("코드가 확인한 사실", checked.replace("\n- ", "\n")), ("앞사람의 판단", before if earlier else ""),
                            ("판단 기준", judge_of(day, key, promise)), *known(day, key), ("털어놓은 속사정", agent["secret"] if told else "")))
@@ -519,7 +548,7 @@ def rebut(day, key, promise, mode, stock, opinions, said, told, invest=None, sto
         out = read_judgement(raw)
         if not out or out["stance"] not in choices:
             return None
-        return off_fact(day, key, promise, game.plan_mode(day, mode, invest)["capacity"] + stock, out["text"], game.evening_fatigue(day, mode, invest) if day.get("carry") else None) or out
+        return off_fact(day, key, promise, game.plan_mode(day, mode, invest)["capacity"] + stock, out["text"], game.evening_fatigue(day, mode, invest) if day.get("carry") else None, by_five(day, stock, invest)) or out
 
     schema = {**JUDGEMENT, "properties": {"text": {"type": "string"}, "stance": {"type": "string", "enum": choices}}}
     script = {"text": f"{foe['name']}님, 말씀은 알겠습니다. {line}", "stance": mine["stance"]}

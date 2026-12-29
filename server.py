@@ -75,7 +75,7 @@ def first_line(g, key, kind="live"):
     with turn(g, kind):
         if key in g["lines"]:
             return g["lines"][key]
-        line = agents.opinion(g["day"], key)
+        line = agents.opinion(g["day"], key, g["now"]["stock"])
         if line["source"] == "ai":  # 대본은 담아 두지 않는다. AI가 돌아오면 AI 대사가 나오게
             g["lines"][key] = line
         return line

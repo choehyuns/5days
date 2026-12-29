@@ -156,6 +156,9 @@ def open_day(n, now=None):
         if key == "quality":  # 한계가 300개인 날에 550개를 만들겠다고 한 적이 있다
             a["facts"].append("하루에 몇 개까지 만들 수 있는지는 생산부장이 안다. 너는 만드는 방식만 말하고 수량은 정하지 않는다.")
         if key == "production":  # 방식마다의 한계를 더해서 말한 적이 있다
+            top = max(m["capacity"] for m in day["modes"].values()) + now["stock"]
+            if qty > top:  # 한계가 600개인 날에 625개를 만들 방법이 있다고 한 적이 있다
+                a["facts"].append(f"오늘 보낼 {qty}개는 어떤 방식으로도 오늘 다 만들 수 없다. 재고까지 합쳐도 {top}개가 끝이다.")
             a["facts"].append(f"생산 방식은 하루에 하나만 고른다. 한계는 저마다 하루 전체를 합친 수라 서로 더하지 않는다. 지금 기계로 오늘 가장 많이 만들어도 {max(m['capacity'] for m in day['modes'].values())}개다.")
         a["facts"] += [p["note"] for p in people if p["team"] == key]
     return day
