@@ -1530,8 +1530,8 @@ function fit() {
   const k = Math.max(1, phone.matches ? Math.round(d * Math.min(w / 215, h / 190)) : Math.round(d * innerHeight * 0.125 / 41), Math.ceil(d * w / WORLD.w), Math.ceil(d * h / WORLD.h)) + (document.body.classList.contains("telling") && !phone.matches ? 1 : 0);  // 이야기 장면은 한 단계 가까이
   const cv = $("cv");
   cam.w = Math.min(WORLD.w, Math.ceil(w * d / k)); cam.h = Math.min(WORLD.h, Math.ceil(h * d / k));  // 큰 점으로 센 화면 크기. 그림은 FINE배로 촘촘하다
-  PAINT.out = PAINT.ready ? Math.max(2, Math.min(4, k)) : FINE;  // 만화풍 그림은 화면의 점 하나하나까지 곱게 그린다
-  cv.width = cam.w * PAINT.out; cv.height = cam.h * PAINT.out; cv.classList.toggle("pic", PAINT.ready);
+  PAINT.out = PAINT.ready ? 1 : FINE;  // 배경과 사람, 물건을 모두 같은 굵기의 도트로 찍는다
+  cv.width = cam.w * PAINT.out; cv.height = cam.h * PAINT.out;
   cam.k = k / d;
   cv.style.width = cam.w * cam.k + "px"; cv.style.height = cam.h * cam.k + "px";
   cam.set = false;

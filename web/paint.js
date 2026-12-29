@@ -1,14 +1,14 @@
 "use strict";
-// 만화풍 공장. 배경(web/map)과 사람은 그림이고, 움직임과 날씨와 빛은 여기서 그린다. draw.js와 air.js 다음에 읽는다.
+// 도트 공장. 배경(web/map)과 사람은 같은 굵기의 도트로 줄인 그림이고, 움직임과 날씨와 빛은 여기서 그린다. draw.js와 air.js 다음에 읽는다.
 // 배경 그림은 도트 공장과 같은 자리에 그려져 있다. 그래서 도트 물건의 윤곽(sprite)을 틀로 삼아 배경에서 그 물건만 오려 내고, 사람 앞에 다시 얹어 가려지게 한다.
-// 그림을 받지 못하면(PAINT.ready가 거짓) draw.js의 도트 공장이 그대로 나온다.
-const PX = 2.8, CELL = {w: 120, h: 240, across: 4}, TALL = 43;  // 배경 한 점의 촘촘함, 사람 그림 한 칸의 크기, 사람 키(점)
+// 그림을 받지 못하면(PAINT.ready가 거짓) draw.js가 코드로 그린 공장이 나온다.
+const PX = 1, CELL = {w: 24, h: 40, across: 4}, TALL = 40;  // 배경 한 점의 촘촘함, 사람 그림 한 칸의 크기, 사람 키(점)
 const WHO = ["boss", "sales", "production", "quality", "recorder", "hr", "client", "owner", "rival", "rookie", "mechanic", "clerk", "inspector", "seller", "buyer", "safety", "cook", "driver", "worker", "guide", "guide2", "office1", "office2", "office3", "office4", "packer", "runner", "porter"];
-const PAINT = {ready: false, out: 3, img: {}, then: []};
+const PAINT = {ready: false, out: 1, img: {}, then: []};
 const GOODS = {x: 640, y: 236, w: 160, h: 134}, OLD = {x: 440, y: 180, w: 320, h: 130};  // 트럭·검사 장비 그림과 낡은 휴게실·고장 기계 그림이 배경의 어디인지(점)
 function picture(name) {  // 받은 그림. 아직 없으면 받기 시작하고 null
   let p = PAINT.img[name];
-  if (!p) { p = PAINT.img[name] = new Image(); p.onload = () => { p.ok = true; if (!PAINT.ready && ["day", "people", "goods", "old"].every(n => (PAINT.img[n] || {}).ok)) { PAINT.ready = true; PAINT.then.forEach(f => f()); } }; p.src = `/map/${name}.webp`; }
+  if (!p) { p = PAINT.img[name] = new Image(); p.onload = () => { p.ok = true; if (!PAINT.ready && ["day", "people", "goods", "old"].every(n => (PAINT.img[n] || {}).ok)) { PAINT.ready = true; PAINT.then.forEach(f => f()); } }; p.src = `/map/${name}.webp?v=3`; }
   return p.ok ? p : null;
 }
 if (typeof Image !== "undefined") ["day", "people", "goods", "old", "night"].forEach(picture);
@@ -21,7 +21,7 @@ function cut(from, area, s, x, y, key) {  // 배경 from에서 윤곽 s가 (x, y
   if (k) return k;
   const im = picture(from); if (!im) return null;
   k = document.createElement("canvas"); k.width = Math.ceil(s.img.width * PX); k.height = Math.ceil(s.img.height * PX);
-  const c = k.getContext("2d"); c.imageSmoothingQuality = "high";
+  const c = k.getContext("2d"); c.imageSmoothingEnabled = false;
   c.drawImage(s.img, 0, 0, s.img.width * PX, s.img.height * PX);
   c.globalCompositeOperation = "source-in";
   const a = area || {x: 0, y: 0, w: WORLD.w, h: WORLD.h}, z = im.width / a.w;
@@ -65,36 +65,29 @@ function seat(c, w, dir, x, y, over) {  // 의자는 배경에 놓인 두 의자
 }
 
 // ───────── 사람 ─────────
-const crowd = {};
-function folkSheet(w) {  // 가구처럼 짙은 테두리를 두른 사람들. 밤에는 불 켜진 실내만큼만 조금 푸르게
-  const night = w.night >= 0.5;
-  if (crowd[night]) return crowd[night];
-  const im = PAINT.img.people, make = () => Object.assign(document.createElement("canvas"), {width: im.width, height: im.height});
-  const ink = make(), k = ink.getContext("2d"); k.drawImage(im, 0, 0); k.globalCompositeOperation = "source-in"; k.fillStyle = "#1d1626"; k.fillRect(0, 0, im.width, im.height);
-  const out = crowd[night] = make(), c = out.getContext("2d");
-  for (let y = 0; y < im.height; y += CELL.h) for (let x = 0; x < im.width; x += CELL.w) {  // 테두리가 옆 칸 사람에게 넘어가지 않게 칸마다 조금 줄여 가둔다
-    const put = (from, dx, dy) => c.drawImage(from, x, y, CELL.w, CELL.h, x + 3 + dx, y + 3 + dy, CELL.w - 6, CELL.h - 6);
-    c.save(); c.beginPath(); c.rect(x, y, CELL.w, CELL.h); c.clip();
-    for (let a = 0; a < 12; a++) put(ink, Math.cos(a * Math.PI / 6) * 2.4, Math.sin(a * Math.PI / 6) * 2.4);
-    put(im, 0, 0); c.restore();
-  }
-  if (night) { const all = make(), q = all.getContext("2d"); q.drawImage(out, 0, 0); q.globalCompositeOperation = "source-in"; q.fillStyle = "#e6def0"; q.fillRect(0, 0, im.width, im.height); c.globalCompositeOperation = "multiply"; c.drawImage(all, 0, 0); }
-  return out;
+let dusk = null;
+function folkSheet(w) {  // 밤에는 불 켜진 실내만큼만 조금 푸르게
+  const im = PAINT.img.people;
+  if (w.night < 0.5) return im;
+  if (dusk) return dusk;
+  dusk = Object.assign(document.createElement("canvas"), {width: im.width, height: im.height});
+  const c = dusk.getContext("2d"); c.drawImage(im, 0, 0); c.globalCompositeOperation = "multiply"; c.fillStyle = "#d9d0ea"; c.fillRect(0, 0, im.width, im.height); c.globalCompositeOperation = "destination-in"; c.drawImage(im, 0, 0);
+  return dusk;
 }
 function paintPerson(c, p, w) {
-  const [back, flip] = VIEW[p.dir] || VIEW.down, x = isoX(p.x, p.y), y = isoY(p.x, p.y) + HH, no = Math.max(0, WHO.indexOf(p.look)), step = p.step || 0, walking = !p.sit && !p.pose && step > 0;
+  const [back, flip] = VIEW[p.dir] || VIEW.down, x = Math.round(isoX(p.x, p.y)), y = Math.round(isoY(p.x, p.y)) + HH, no = Math.max(0, WHO.indexOf(p.look)), step = p.step || 0, walking = !p.sit && !p.pose && step > 0;
   const im = folkSheet(w), wide = TALL * CELL.w / CELL.h, sx = (no % CELL.across * 4 + (back ? 2 : 0) + (walking ? 1 : 0)) * CELL.w, sy = Math.floor(no / CELL.across) * CELL.h;
-  const breath = w.still ? 0 : Math.sin(w.time / 620 + no * 1.7) * 0.25, bob = walking ? -0.9 : p.pose || p.sit ? (step ? -0.55 : 0) : 0, hot = p.key !== undefined && p.key === w.hot;
+  const breath = w.still ? 0 : 0, bob = walking ? -1 : p.pose || p.sit ? (step ? -1 : 0) : 0, hot = p.key !== undefined && p.key === w.hot;
   let top = y - TALL;
   const part = (from, to, dy, dh) => c.drawImage(im, sx, sy + CELL.h * from, CELL.w, CELL.h * (to - from), -wide / 2, dy, wide, dh);
-  if (!p.sit) { c.fillStyle = "rgba(30,18,40,.26)"; c.beginPath(); c.ellipse(x + 1, y, 9.5, 4, 0, 0, 7); c.fill(); }
+  if (!p.sit) { c.fillStyle = "rgba(30,18,40,.26)"; c.beginPath(); c.ellipse(x + 1, y, 8, 3.2, 0, 0, 7); c.fill(); }
   else if (p.sit !== "stool") seat(c, w, p.dir, x, y);
   if (p.box && back) carton(c, x + (flip ? 5 : -5), y - 24, 0.55, 8);
   c.save(); c.translate(x, 0); if (flip) c.scale(-1, 1);
   const lay = () => {
-    if (!p.sit) return part(0, 1, y - TALL + bob, TALL - bob * 0.4);
-    const up = TALL * 0.7, low = y - 5 + (p.pose === "stretch" ? -1.6 : 0);
-    if (!back) part(0.7, 1, low - 0.3, p.sit === "stool" ? 9 : 7);  // 앉으면 다리가 앞으로 접혀 짧아 보인다
+    if (!p.sit) return part(0, 1, y - TALL + 1 + bob, TALL);
+    const up = TALL * 0.7, low = y - 4 + (p.pose === "stretch" ? -2 : 0);
+    if (!back) part(0.7, 1, low, p.sit === "stool" ? 9 : 7);  // 앉으면 다리가 앞으로 접혀 짧아 보인다
     if (p.pose === "doze") { c.save(); c.translate(0, low); c.rotate(0.1); part(0, 0.7, -up + 1, up); c.restore(); } else part(0, 0.7, low - up + bob - breath, up + breath);
     top = low - up;
   };
@@ -177,7 +170,7 @@ function paintGlow(c, w) {
 const plainWorld = drawWorld;
 drawWorld = function (c, w, cam) {
   if (!PAINT.ready) { c.out = 0; return plainWorld(c, w, cam); }
-  const z = PAINT.out; c.out = z; c.fine = false; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high";
+  const z = PAINT.out; c.out = z; c.fine = false; c.imageSmoothingEnabled = false; cam = {...cam, x: Math.round(cam.x), y: Math.round(cam.y)};
   c.setTransform(z, 0, 0, z, -cam.x * z, -cam.y * z);
   const lounge = w.owned.includes("lounge");
   for (const [name, k] of layers(w)) { c.globalAlpha = k; const im = picture(name), r = im.width / WORLD.w; c.drawImage(im, cam.x * r, cam.y * r, cam.w * r, cam.h * r, cam.x, cam.y, cam.w, cam.h); }
