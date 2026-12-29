@@ -98,30 +98,39 @@ function floater(name, text, color) {
 // ───────── 1. 안 움직이는 배경: 하늘, 마당, 바닥, 벽 ─────────
 const WOOD = ["#b67f50", "#ae774a", "#bd8859"], HALL = ["#c3bfb4", "#b5b1a6"], STEEL = ["#cfdcd4", "#c6d4cc"], GRASS = ["#8fcb6b", "#86c263"], ROAD = ["#a9b4b8", "#a2adb2"];
 const inRoom = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
-function paintSky(c, night) {
-  dot(c, 0, 0, WORLD.w, WORLD.h, night ? "#2c3f6e" : "#9adff2");
-  dot(c, 0, 0, WORLD.w, 110, night ? "#22335c" : "#84d3ec");
+function paintSky(c, night, look) {
+  const grey = ["비", "흐림", "눈"].includes(look), band = night ? ["#1b2a50", "#22335c", "#2c3f6e", "#3a4f80"] : grey ? ["#93a8b8", "#a3b8c6", "#b5c8d3", "#c8d8df"] : ["#6cc5e6", "#84d3ec", "#9adff2", "#bdeef6"];
+  dot(c, 0, 0, WORLD.w, WORLD.h, band[2]);
+  for (let y = 0; y < 230; y++) for (let x = 0; x < WORLD.w; x += 1) {  // 하늘은 점을 섞어 네 빛깔로 번지게 한다
+    const v = y / 230 * 3, k = Math.floor(v), up = (v - k) * 16 > [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5][(y & 3) * 4 + (x & 3)];
+    if (k + up !== 2) dot(c, x, y, 1, 1, band[Math.min(3, k + (up ? 1 : 0))]);
+  }
   for (let i = 0; i < 50; i++) {  // 멀리 보이는 동네
     const x = i * 22 + Math.floor(noise(i) * 8), h = 26 + Math.floor(noise(i + 40) * 58), y = 250 - h;
     dot(c, x, y, 18, 260, night ? "#38507f" : "#b6ebf6");
     for (let k = 0; k < h / 9; k++) for (let j = 0; j < 3; j++) if (noise(i * 31 + k * 7 + j) > 0.45) dot(c, x + 3 + j * 5, y + 4 + k * 9, 3, 4, night ? "#ffe08a" : "#d3f5fb");
   }
-  for (const [x, y, s] of [[170, 60, 1], [330, 40, 2], [610, 52, 1], [760, 80, 2], [880, 44, 1]]) {
-    const k = night ? "#40578a" : "#ffffff";
-    dot(c, x, y, 30 * s, 6, k); dot(c, x + 6, y - 5, 14 * s, 6, k); dot(c, x + 12 * s, y - 9, 8 * s, 6, k); dot(c, x + 4, y + 6, 22 * s, 2, night ? "#344a7a" : "#d8f4fb");
+  for (let i = 0; i < 34; i++) {  // 가까운 동네 한 겹 더
+    const x = i * 32 - 6 + Math.floor(noise(i + 200) * 12), h = 14 + Math.floor(noise(i + 240) * 34), y = 262 - h, w = 20 + Math.floor(noise(i + 260) * 9);
+    dot(c, x, y, w, 260, night ? "#2f456f" : "#98d6dd"); dot(c, x, y, w, 2, night ? "#40578a" : "#c4ecee");
+    for (let k = 0; k < h / 8; k++) for (let j = 0; j < 4; j++) if (noise(i * 17 + k * 5 + j) > 0.5) dot(c, x + 3 + j * 5, y + 5 + k * 8, 2, 3, night ? "#ffd06a" : "#c4ecee");
   }
   if (night) for (let i = 0; i < 60; i++) dot(c, Math.floor(noise(i) * WORLD.w), Math.floor(noise(i + 99) * 150), 1, 1, "#fff6cf");
 }
-function paintGround(c) {
+function paintGround(c, look) {
+  const snow = look === "눈" || look === "갠 눈", wet = look === "비", turf = snow ? ["#f0f6fa", "#edf4f9", "#f7fbfd", "#f4f9fc"] : wet ? ["#78b45c", "#70a956", "#82bd63", "#66a050"] : look === "봄" ? ["#9bd672", "#90cf69", "#a6df7b", "#86c660"] : ["#8fcb6b", "#86c263", "#98d373", "#7cb95b"];
+  const lane = snow ? ["#d6e0e7", "#d2dde5"] : wet ? ["#8794a0", "#7f8c99"] : ROAD;
   c.save(); c.translate(OX, OY);
   for (let y = 0; y < 46; y++) for (let x = 0; x < 46; x++) {
     if (inRoom(x, y)) continue;
     const road = x >= COLS && x < COLS + 7, path = y >= ROWS && x >= 8 && x < 10, edge = y === ROWS && x < COLS, k = noise(x * 13 + y * 7);
-    flat(c, x, y, 0, 1, 1, road ? ROAD[(x + y) & 1] : path || edge ? (k > 0.5 ? "#e6dcc0" : "#ddd2b4") : GRASS[(x + y) & 1]);
+    flat(c, x, y, 0, 1, 1, road ? lane[(x + y) & 1] : path || edge ? (snow ? (k > 0.5 ? "#f0eee4" : "#e6e6e0") : k > 0.5 ? "#e6dcc0" : "#ddd2b4") : turf[(noise(Math.floor(x / 3) * 7 + Math.floor(y / 3) * 19) > 0.55 ? 2 : 0) + ((x + y) & 1)]);
+    if (wet && k > 0.8 && (road || path || edge)) { const px = (x - y) * HW, py = (x + y) * HH + 8; blob(c, px, py, 7, 2, "#a9c3d6"); blob(c, px - 2, py, 3, 1, "#dcecf5"); }  // 물웅덩이
     const sx = (x - y) * HW, sy = (x + y) * HH;
     if (!road && !path && !edge) for (let i = 0; i < 4; i++) {
       const gx = sx - 9 + Math.floor(noise(x * 5 + y * 11 + i) * 18), gy = sy + 5 + Math.floor(noise(x + y * 3 + i * 9) * 6);
-      dot(c, gx, gy, 1, 2, "#6fae50"); if (noise(x * 3 + y * 17 + i) > 0.86) dot(c, gx, gy - 1, 2, 2, ["#ffffff", "#ffd84d", "#ff9eb0"][i % 3]);
+      if (snow) { if (i < 2) dot(c, gx, gy, 2 + i, 1, i ? "#ffffff" : "#d9e6ef"); if (i > 2 && noise(x * 3 + y * 17) > 0.8) { dot(c, gx, gy - 2, 1, 4, "#a58a5c"); dot(c, gx + 2, gy - 1, 1, 3, "#bfa371"); } continue; }
+      dot(c, gx, gy, 1, 2, wet ? "#578f42" : "#6fae50"); if (i < 2) dot(c, gx + 2, gy + 1, 1, 1, "#a9e08a"); if (noise(x * 3 + y * 17 + i) > (look === "봄" ? 0.7 : 0.86)) dot(c, gx, gy - 1, 2, 2, ["#ffffff", "#ffd84d", "#ff9eb0"][i % 3]);
     } else if (k > 0.7) dot(c, sx - 4, sy + 6, 3, 1, road ? "#949fa5" : "#cbbf9f");
   }
   for (let i = 0; i < 3; i++) flat(c, COLS + 0.4 + i * 1.9, 2.5, 0, 1.2, 0.12, "#ffffff");   // 트럭 자리
@@ -433,11 +442,16 @@ function lowWall(c, x, y, along) {  // 앞쪽의 낮은 벽 한 칸
   const s = sprite("low" + along, 44, 40, 20, 16, k => along === "x" ? cube(k, 0, 0, 0, 1, 0.25, 8, T3("#fffdf0", "#f0e6ca", "#d8ccac", "#ffffff")) : cube(k, 0, 0, 0, 0.25, 1, 8, T3("#fffdf0", "#d8ccac", "#eadfc2", "#ffffff")), null);
   stampAt(c, s, isoX(x, y), isoY(x, y));
 }
-function tree(c, x, y, v) {
-  const s = sprite("tree" + v, 48, 66, 24, 52, k => { dot(k, -2, -10, 5, 12, "#8a5a34"); dot(k, 1, -10, 2, 12, "#6d4727"); for (const [a, b, r, q] of [[0, -20, 15, 1], [-4, -30, 12, 2], [3, -38, 8, 3]]) leaves(k, a, b, r, v * 40 + q * 13); });
-  stampAt(c, s, isoX(x, y), isoY(x, y) + 8);
+function tree(c, x, y, v, w) {
+  const snow = snowy(w), spring = w.sky === "봄", s = sprite("tree" + v + (snow ? "s" : spring ? "p" : ""), 48, 66, 24, 52, k => { dot(k, -2, -10, 5, 12, "#8a5a34"); dot(k, 1, -10, 2, 12, "#6d4727"); for (const [a, b, r, q] of [[0, -20, 15, 1], [-4, -30, 12, 2], [3, -38, 8, 3]]) leaves(k, a, b, r, v * 40 + q * 13);
+    if (snow) for (const [a, b, r] of [[0, -25, 11], [-4, -35, 9], [3, -42, 6]]) for (let i = 0; i < r * 4; i++) dot(k, a + Math.round((noise(i + r) - 0.5) * r * 2), b + Math.round((noise(i + 31) - 0.6) * r * 0.9), 3, 2, i % 4 ? "#ffffff" : "#dcebf4");
+    if (spring) for (const [a, b, r] of [[0, -20, 14], [-4, -30, 11], [3, -38, 7]]) for (let i = 0; i < r * 7; i++) { const g = noise(i + r) * 6.3, d = Math.sqrt(noise(i + 31)) * r; dot(k, a + Math.round(Math.cos(g) * d), b + Math.round(Math.sin(g) * d * 0.9), 3, 2, ["#ffb3cb", "#ffc9da", "#ff9dbb", "#ffe3ec"][i % 4]); }
+  });
+  // 바람에 흔들린다: 위로 갈수록 한 점씩 밀린다
+  const px = isoX(x, y) - s.ax, py = isoY(x, y) + 8 - s.ay, gust = w.sky === "비" || w.sky === "흐림" ? 1.7 : 0.9, lean = w.still ? 0 : Math.sin(w.time / 900 * gust + x * 0.7 + y * 0.4) * gust;
+  for (const [top, h, k] of [[0, 16, 1], [16, 14, 0.6], [30, 36, 0]]) c.drawImage(s.img, 0, top, 48, h, px + Math.round(lean * k), py + top, 48, h);
 }
-function hedge(c, x, y) { stampAt(c, sprite("hedge", 44, 40, 20, 18, k => { cube(k, 0.1, 0.1, 0, 0.9, 0.9, 11, T3("#86d672", "#4aa655", "#3a8a46", "#a9e892")); for (let i = 0; i < 12; i++) dot(k, -12 + Math.floor(noise(i) * 24), -4 + Math.floor(noise(i + 9) * 14), 2, 1, i % 2 ? "#5cb95f" : "#a9e892"); }), isoX(x, y), isoY(x, y)); }
+function hedge(c, x, y, look) { const snow = look === "눈" || look === "갠 눈"; stampAt(c, sprite("hedge" + snow, 44, 40, 20, 18, k => { cube(k, 0.1, 0.1, 0, 0.9, 0.9, 11, snow ? T3("#ffffff", "#5fa968", "#4b935a", "#e4f0f4") : T3("#86d672", "#4aa655", "#3a8a46", "#a9e892")); for (let i = 0; i < 12; i++) dot(k, -12 + Math.floor(noise(i) * 24), -4 + Math.floor(noise(i + 9) * 14), 2, 1, i % 2 ? "#5cb95f" : "#a9e892"); }), isoX(x, y), isoY(x, y)); }
 
 // ───────── 3. 사람 ─────────
 // 머리가 큰 2등신. 앞모습은 왼쪽 아래를, 뒷모습은 왼쪽 위를 보고 그린 뒤 반대쪽은 뒤집는다
@@ -588,14 +602,20 @@ function drawPerson(c, p, w) {
 }
 
 // ───────── 4. 한 장면 ─────────
-let day = null, dusk = null, nightLight = null;
-function backdrop(night) {
+const scenes = {};  // 날씨와 낮밤마다 한 번 그려 두는 배경
+let nightLight = null;
+const scenery = (night, look) => scenes[night + look] = scenes[night + look] || backdrop(night, look);
+function backdrop(night, look) {
   const img = document.createElement("canvas");
   img.width = WORLD.w; img.height = WORLD.h;
   const c = img.getContext("2d");
-  paintSky(c, night); paintGround(c); paintFloor(c); paintWalls(c, night);
-  for (let i = ROWS; i < 44; i++) hedge(c, 0, i);
-  for (let i = COLS + 7; i < 44; i++) hedge(c, i, 0);
+  paintSky(c, night, look); paintGround(c, look); paintFloor(c);
+  c.save(); c.translate(OX, OY);  // 벽 아래가 은은하게 어둡다
+  for (const [d, a] of [[1.5, 0.05], [0.9, 0.07], [0.4, 0.1]]) { c.globalAlpha = a; flat(c, 0, 0, 0, COLS, d, "#3a2440"); flat(c, 0, 0, 0, d, ROWS, "#3a2440"); }
+  c.globalAlpha = 1; c.restore();
+  paintWalls(c, night);
+  for (let i = ROWS; i < 44; i++) hedge(c, 0, i, look);
+  for (let i = COLS + 7; i < 44; i++) hedge(c, i, 0, look);
   return img;
 }
 function makeNight() {  // 밤: 푸른 판 위에 등불 자리만 밝게 계단으로 도려낸 뒤 곱한다
@@ -609,9 +629,9 @@ function makeNight() {  // 밤: 푸른 판 위에 등불 자리만 밝게 계단
 }
 function drawWorld(c, w, cam) {
   c.setTransform(1, 0, 0, 1, -cam.x, -cam.y);
-  day = day || backdrop(false);
-  c.drawImage(day, 0, 0);
-  if (w.night > 0.5) { dusk = dusk || backdrop(true); c.drawImage(dusk, 0, 0); }
+  c.drawImage(scenery(w.night > 0.5, w.sky), 0, 0);
+  c.save(); outside(c, cam); drawSkyLife(c, w, cam); c.restore();
+  drawBeams(c, w);
   if (w.hot === null) {  // 상황판에 마우스를 올렸을 때
     c.save(); c.translate(OX, OY);
     for (const [u, v, a, b] of [[56, 0, 80, 2], [56, 30, 80, 2], [56, 0, 2, 32], [134, 0, 2, 32]]) onL(c, 0, 0, WALL, u, v, a, b, "#ff8a1f");
@@ -633,7 +653,7 @@ function drawWorld(c, w, cam) {
   for (let x = 0; x < COLS; x++) if (x !== 8 && x !== 9) add(x + ROWS + 0.6, () => lowWall(c, x, ROWS, "x"));
   for (let y = 0; y < ROWS; y++) if (y !== 3 && y !== 4) add(COLS + y + 0.6, () => lowWall(c, COLS, y, "y"));
   add(w.truckX + TRUCK.y + 3, () => drawTruck(c, w));
-  for (const [x, y, v] of [[3, 24, 1], [13, 23, 2], [18, 23, 3], [28, 2, 1], [28, 8, 2], [27, 14, 3], [5, 27, 2], [0, 29, 3], [15, 28, 1], [3, 34, 1], [11, 30, 3], [32, 4, 2], [30, 10, 1], [35, 2, 3]]) add(x + y + 1, () => tree(c, x, y, v));
+  for (const [x, y, v] of [[3, 24, 1], [13, 23, 2], [18, 23, 3], [28, 2, 1], [28, 8, 2], [27, 14, 3], [5, 27, 2], [0, 29, 3], [15, 28, 1], [3, 34, 1], [11, 30, 3], [32, 4, 2], [30, 10, 1], [35, 2, 3]]) add(x + y + 1, () => tree(c, x, y, v, w));
   for (const m of w.marks) add(m.x + m.y - 0.5, () => {  // 가 봐야 할 곳: 바닥에서 깜빡이는 마름모
     const k = w.still ? 1 : [0, 1, 2, 1][Math.floor(w.time / 220) % 4], x = isoX(m.x, m.y), y = isoY(m.x, m.y) + 8;
     for (let i = 0; i <= 12 + k; i++) { const h = (12 + k - i) >> 1; for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) dot(c, x + sx * i, y + sy * h, 1, 1, "#ff8a1f"); }
@@ -643,6 +663,9 @@ function drawWorld(c, w, cam) {
     nightLight = nightLight || makeNight();
     c.save(); c.globalCompositeOperation = "multiply"; c.globalAlpha = Math.round(w.night * 4) / 4; c.drawImage(nightLight, 0, 0); c.restore();
   }
+  drawTone(c, w, cam);
+  drawAir(c, w, cam);
+  drawGlow(c, w);
   for (const f of w.floats) {  // 떠오르는 숫자
     const pic = floater(f.icon, f.text, f.color), half = Math.round(pic.img.width / 2) + 2, right = cam.x + c.canvas.width;
     let x = Math.round(isoX(f.x, f.y));

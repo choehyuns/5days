@@ -29,7 +29,7 @@ const LEADERS = [["boss", "나", "공장장", "부장들의 말을 듣고 작업
 const OFFICERS = [["hr", "인사담당", "인사", "저녁에 지원자를 면접하고 한 명을 추천한다"], ["recorder", "기록 담당", "기록", "하루가 끝나면 공장 일지를 쓴다"]];
 const CREW = [["office1", "사무직원 5명", "사무", "주문과 서류를 처리한다"], ["guide", "안내 직원 2명", "안내", "손님과 전화를 받는다"], ["worker", "현장 직원 4명", "생산", "기계를 돌리고 포장하고 나른다"]];
 const CHATS = {  // 배경 직원의 혼잣말. 화면에 미리 써 둔 말이고, 게임 정보는 담지 않는다
-  fine: ["좋은 아침", "점심 뭐 먹지", "커피 한 잔 할까", "오늘 날씨 좋네", "좋아, 해 보자", "음, 음음~", "화분에 물 줘야지", "펜이 어디 갔지"],
+  fine: ["좋은 아침", "점심 뭐 먹지", "커피 한 잔 할까", "좋아, 해 보자", "음, 음음~", "화분에 물 줘야지", "펜이 어디 갔지"],
   tired: ["하암…", "어깨가 뻐근해", "커피가 부족해", "조금만 쉬고 싶다", "눈이 감기네"]};
 const SPEED = 96;  // 1초에 걷는 거리(점)
 const KEYS = {ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0]};  // 화면에서 누른 쪽
@@ -56,7 +56,7 @@ const me = mover(START.x, START.y, "up");
 const walkers = ROUTES.map((q, i) => ({...mover(q.stops[0].x, q.stops[0].y, "down"), ...q, next: 1, rest: 1 + i * 2}));
 const cam = {x: 0, y: 0, k: 1};  // 보이는 곳의 왼쪽 위(점)와 확대 배수
 const W = {time: 0, still, night: 0, running: [], broken: [], repairing: false, beltOn: false, boxes: [], pallet: 0, bin: 0, truckX: TRUCK.x, truckLoad: 0,
-           tired: false, owned: [], people: [], marks: [], seats: [], floats: [], say: null, chat: null, hot: undefined};
+           sky: "맑음", hour: 8.5, tired: false, owned: [], people: [], marks: [], seats: [], floats: [], say: null, chat: null, hot: undefined};
 
 // ───────── 서버 ─────────
 async function api(path, body) {
@@ -95,7 +95,17 @@ function tags(x) {  // AI가 지은 말인지 대본인지, 자료에 없는 숫
   if (x.unknown.length) b.append(el("span", "확인 안 된 숫자: " + x.unknown.join(", "), "tag warn"));
   return b;
 }
-const stamp = (word, press) => el("span", word, `stamp ${STANCE_CLASS[word]}${press ? " press" : ""}`);
+const stamp = (word, press) => { if (press) setTimeout(() => thud(word), 90); return seal(word, press); };
+// 도장이 찍히는 순간: 소리와 함께 창이 살짝 울린다
+function thud(word) {
+  sfx("stamp");
+  if (word === "채용") sfx("hire");
+  if (word === "계약") sfx("win");
+  if (word === "불발") sfx("lose");
+  if (still) return;
+  $("wrap").classList.remove("thud"); void $("wrap").offsetWidth; $("wrap").classList.add("thud");
+}
+const seal = (word, press) => el("span", word, `stamp ${STANCE_CLASS[word]}${press ? " press" : ""}`);
 function approval(table, plan, confirmed) {  // 결재란: 부서장 셋과 공장장의 도장
   const names = el("tr"), marks = el("tr"), side = el("th", "결재", "side");
   side.rowSpan = 2;
@@ -380,6 +390,11 @@ function setMode(next) {
   if (next !== "walk") $("actBtn").hidden = true;
   if (next === "walk" && document.activeElement) document.activeElement.blur();
   drawStatus();
+  tuneIn();
+}
+// 지금 장면에 맞는 음악. 석 달 뒤는 따로 둔다
+function tuneIn() {
+  music(mode === "title" ? "title" : mode === "finale" ? "after" : mode === "scene" ? "work" : mode === "decide" || mode === "review" ? "meet" : evening || mode === "end" || mode === "list" || mode === "panel" ? "night" : mode === "load" ? "" : "day");
 }
 const reveal = id => { if (phone.matches) $(id).scrollIntoView({block: "nearest"}); };  // 휴대폰에서는 창이 그림 아래에 있다
 
@@ -392,6 +407,7 @@ function typeOut(text, done) {
   p.textContent = "";
   typing = {text, done, timer: setInterval(() => {
     p.textContent = text.slice(0, ++i);
+    if (i % 2) sfx.talk(speaking || "boss", text[i - 1]);
     if (i >= text.length) finishTyping();
   }, 28)};
 }
@@ -720,6 +736,7 @@ function hud(clock, made, bad, ship, note) {
 
 // 떠오르는 숫자. 서버가 준 시간표에서 그 시간에 늘어난 만큼만 보여 준다
 const float = (name, n, x, y, z, color) => {
+  sfx(name === "coin" ? "coin" : name === "bad" ? "bad" : "made");
   if (still) W.floats = W.floats.filter(f => f.icon !== name);  // 움직임을 줄이면 떠오르지 않으니 하나씩만 보인다
   W.floats.push({icon: name, text: typeof n === "string" ? n : "+" + n, x, y, z, born: performance.now(), age: 0, color: color || (name === "bad" ? "#ff6b57" : name === "coin" ? "#ffc83a" : "#ffffff")});
 };
@@ -745,6 +762,9 @@ function playScene(now) {
     const b = steps[i], a = steps[i - 1] || {hour: S.start_hour, made: 0, defects: 0}, f = (t % scene.stepMs) / scene.stepMs;
     const made = Math.floor(a.made + (b.made - a.made) * f), bad = Math.floor(a.defects + (b.defects - a.defects) * f);
     const hour = a.hour + (b.hour - a.hour) * f;
+    W.hour = hour;
+    if (W.running.length && Math.floor(now / 90) % 8 === 4) sfx("press");
+    if (W.repairing && Math.floor(now / 420) % 3 === 0) sfx("spark");
     scene.ready = Math.max(scene.ready, S.now.stock + made - bad);  // 납품 가능 수는 줄어들지 않게 보여 준다
     W.running = b.machines; W.repairing = b.repairing; W.beltOn = b.machines.length > 0; W.tired = b.night || worn(); W.say = b.say;
     W.broken = b.repairing || !b.machines.some(n => S.broken.includes(n)) ? S.broken : [];
@@ -768,6 +788,8 @@ function playScene(now) {
     W.truckLoad = p < 0.3 ? 0 : Math.min(12, Math.ceil(r.delivered / 42));
     W.truckX = TRUCK.x + Math.pow(Math.max(0, p - 0.45) / 0.55, 2) * 16;
     tell(steps.length);
+    W.hour = last.hour;
+    if (p >= 0.45 && !scene.left) { scene.left = true; sfx("truck"); }
     if (p >= 0.3 && !scene.sold) { scene.sold = true; if (r.delivered) float("box", r.delivered, 21.5, 4, 40); if (r.sales) float("coin", r.sales, HOME.sales.x, HOME.sales.y, 62); }
     hud(`${String(last.hour).padStart(2, "0")}:00`, r.made, r.defects, `납품 ${r.delivered}개 · 부족 ${r.short}개 (약속 ${r.promise}개)`,
         r.promise ? (r.short ? "트럭이 약속보다 적게 싣고 떠납니다." : "트럭이 약속한 수량을 싣고 떠납니다.") : "주문을 거절해 트럭이 빈 채로 돌아갑니다.");
@@ -800,7 +822,7 @@ async function watchRecord() {
 // 하루가 끝난 공장 모습. 새로고침해서 바로 정산으로 올 때도 쓴다.
 function endWorld() {
   const r = S.result, last = S.timeline[S.timeline.length - 1];
-  Object.assign(W, {owned: S.owned.concat(r.invest || []), running: [], beltOn: false, boxes: [], repairing: false, night: Number(last.night), tired: r.fatigue_change > 0, say: null,
+  Object.assign(W, {owned: S.owned.concat(r.invest || []), running: [], beltOn: false, boxes: [], repairing: false, night: Number(last.night), hour: last.hour, tired: r.fatigue_change > 0, say: null,
     broken: last.machines.some(n => S.broken.includes(n)) ? [] : S.broken,
     pallet: palletBoxes(r.end.stock), bin: binBoxes(r.defects), truckX: 99, truckLoad: 0, floats: []});
   furnish();
@@ -900,7 +922,7 @@ async function restart(path, body = {}, then) {
   const ok = await api(path, body);
   busy = false;
   if (ok && then) then();
-  if (ok) enter();
+  if (ok) { enter(); if (!S.result && !S.heard.length && !S.reviews.length) dayCard(); }
 }
 // ───────── 설정: 언제든 다시 시작하기 ─────────
 let menuDay = null;  // 다시 시작할 날. null이면 오늘
@@ -959,7 +981,7 @@ let spotTitle = "", spot = null;  // 마지막 장면에서 비추는 곳
 async function playCut(i) {
   const my = ++token;
   let c = cuts()[i];
-  Object.assign(W, {night: 0, tired: false, broken: [], repairing: false, boxes: [], floats: [], say: null, beltOn: false, bin: 0, truckX: 99, truckLoad: 0, ...VIEWS[c.view]});
+  Object.assign(W, {sky: "봄", hour: 11, night: 0, tired: false, broken: [], repairing: false, boxes: [], floats: [], say: null, beltOn: false, bin: 0, truckX: 99, truckLoad: 0, ...VIEWS[c.view]});
   spot = {client: "gate", deal: "gate", floor: "floor", parts: "check"}[c.id];
   spotTitle = c.title; drawStatus();
   $("dName").textContent = c.name; $("dMotto").textContent = c.title; drawFace($("face"), c.look);
@@ -1085,7 +1107,7 @@ function openEvening() {
   evening = true;
   $("ending").hidden = true;
   furnish();
-  Object.assign(W, {night: 1, truckX: 99});
+  Object.assign(W, {night: 1, hour: 20, truckX: 99});
   Object.assign(me, mover(3, 15, "left"));
   setMode("walk");
   if (!S.hired) openList();
@@ -1276,12 +1298,75 @@ $("goBoard").onclick = () => { if (mode === "walk" || mode === "talk") open(null
 
 // ───────── 시작과 새로고침 ─────────
 // 서버 상태를 보고 알맞은 화면으로 들어간다. 새로고침해도 하던 곳에서 이어진다.
+const skyToday = () => S.event && /비가/.test(S.event.text + S.event.name) ? "비" : SKIES[S.day] || "맑음";  // 사건 이야기에 비가 나오면 그림도 비로 맞춘다
+const ORDINAL = ["", "첫째", "둘째", "셋째", "넷째", "다섯째"];
+// 큰 도트 글씨: 작게 쓴 글자를 점으로 바꿔 두께를 준다
+function bigText(canvas, text, size, face = "#fffdf2", side = "#c96a1e") {
+  const c = canvas.getContext("2d", {willReadFrequently: true}), font = `900 ${size}px "Apple SD Gothic Neo","Malgun Gothic",sans-serif`;
+  c.font = font; const w = Math.ceil(c.measureText(text).width) + 10, h = Math.ceil(size * 1.3) + 8;
+  canvas.width = w; canvas.height = h;
+  c.font = font; c.textBaseline = "top"; c.fillStyle = "#000"; c.fillText(text, 4, 4);
+  const a = c.getImageData(0, 0, w, h).data, on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && a[(y * w + x) * 4 + 3] > 110;
+  c.clearRect(0, 0, w, h);
+  const all = (dx, dy, color) => { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (on(x, y)) dot(c, x + dx, y + dy, 1, 1, color); };
+  for (let k = 0; k < 6; k++) for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) all(dx, dy + k, LINE);  // 진한 테두리
+  for (let k = 4; k > 0; k--) all(0, k, side);
+  all(0, 0, face);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (on(x, y) && !on(x, y - 1)) dot(c, x, y, 1, 1, "#ffffff");
+}
+// 첫 화면: 돌아가는 공장 위에 제목을 띄운다. 뒤에서는 하루가 천천히 흘러간다
+function openTitle() {
+  for (const id of ["intro", "decide", "ending", "grade", "week", "dialog", "list", "roster", "trace", "ranks"]) $(id).hidden = true;
+  document.body.classList.add("onTitle");
+  bigText($("logo"), "닷새", 46, "#ffe27a", "#d9702a");
+  const begun = S.day > 1 || S.heard.length || S.reviews.length || S.result;
+  $("tGo").textContent = begun ? `${S.day}일차 이어서 하기` : "공장 문 열기";
+  $("tPips").replaceChildren(...[1, 2, 3, 4, 5].map(d => el("i", null, d < S.day || (d === S.day && S.result) ? "done" : d === S.day ? "now" : "")));
+  $("tPips").setAttribute("aria-label", `닷새 가운데 ${S.day}일차`);
+  $("title").hidden = false;
+  fit();
+  Object.assign(W, {sky: skyToday(), running: [1, 2, 3], broken: [], repairing: false, beltOn: true, owned: S.owned, pallet: 7, bin: 0, truckX: TRUCK.x, truckLoad: 6, floats: [], say: null, tired: false});
+  furnish(); gather(false, true);
+  setMode("title");
+  openTitle.t0 = performance.now(); openTitle.box = 0;
+  $("tGo").focus({preventScroll: true});
+}
+function playTitle(now) {
+  const p = still ? 0.3 : ((now - openTitle.t0) / 52000 + 0.08) % 1;  // 52초에 하루
+  W.hour = 6 + p * 17;
+  W.night = Math.max(0, Math.min(1, (W.hour - 18.6) / 1.2)) * Math.max(0, Math.min(1, (23 - W.hour) / 0.8));
+  if (!still && now - openTitle.box > 620) { openTitle.box = now; W.boxes.push({x: MACHINES[1 + Math.floor(now / 620) % 3].x + 0.8, bad: false}); }
+}
+$("tGo").onclick = () => {
+  $("title").hidden = true; document.body.classList.remove("onTitle"); fit();
+  W.boxes = []; mode = "load";
+  const fresh = !S.heard.length && !S.reviews.length && !S.result;
+  enter();
+  if (fresh) dayCard();
+};
+// 새 날이 열릴 때 잠깐 나오는 장
+function dayCard() {
+  if (still) return;
+  bigText($("cardText"), `${ORDINAL[S.day] || S.day + "일"} 날`, 34);
+  $("cardSub").textContent = S.title;
+  const card = $("dayCard");
+  card.hidden = true; void card.offsetWidth; card.hidden = false;
+  sfx("day");
+  if (S.event) setTimeout(() => sfx(S.event.kind === "시련" ? "alarm" : "bell"), 2100);
+  clearTimeout(dayCard.timer); dayCard.timer = setTimeout(() => { card.hidden = true; }, 2400);
+}
+$("dayCard").onclick = () => { $("dayCard").hidden = true; };
+function drawSound() { $("soundBtn").textContent = sound.on ? "소리 켜짐" : "소리 꺼짐"; $("soundBtn").setAttribute("aria-pressed", String(sound.on)); $("mVolume").value = Math.round(sound.level * 100); }
+$("soundBtn").onclick = () => { sound.set(sound.on ? 0 : 0.7); drawSound(); };
+$("mVolume").oninput = () => { sound.set(Number($("mVolume").value) / 100); drawSound(); };
+addEventListener("click", e => { const b = e.target.closest && e.target.closest("button"); if (b) sfx(b.classList.contains("go") || b.id === "goBoard" ? "paper" : "click"); }, true);
+drawSound();
 function enter() {
   for (const id of ["intro", "decide", "ending", "grade", "week", "dialog", "list", "roster", "trace", "ranks"]) $(id).hidden = true;
   token++;
   speaking = null; evening = false; seated.of = null; fresh = recall(); cam.set = false; W.chat = null; W.hot = undefined;
   Object.assign(me, mover(START.x, START.y, "up"));
-  Object.assign(W, {night: 0, running: Object.keys(MACHINES).map(Number).filter(n => !S.broken.includes(n)), broken: S.broken, repairing: false,
+  Object.assign(W, {sky: skyToday(), hour: 8.5, night: 0, running: Object.keys(MACHINES).map(Number).filter(n => !S.broken.includes(n)), broken: S.broken, repairing: false,
     beltOn: false, boxes: [], pallet: palletBoxes(S.now.stock), bin: 0, truckX: TRUCK.x, truckLoad: 0, tired: worn(), say: null, owned: S.owned, floats: []});
   furnish();
   gather(false, true);
@@ -1464,6 +1549,7 @@ function frame(now) {
   if (S) {
     if (mode === "walk") walk(dt);
     if (mode === "scene") playScene(now);
+    if (mode === "title") playTitle(now);
     moveNpcs(dt);
     W.time = now;
     for (const b of W.boxes) b.x += 2.6 * dt;
@@ -1503,6 +1589,6 @@ function frame(now) {
   }
 }
 
-function start() { api("state").then(ok => ok ? enter() : setTimeout(start, 10000)); }  // 자리가 찼으면 날 때까지 다시 묻는다
+function start() { api("state").then(ok => ok ? openTitle() : setTimeout(start, 10000)); }  // 자리가 찼으면 날 때까지 다시 묻는다
 start();
 requestAnimationFrame(frame);

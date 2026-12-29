@@ -1299,7 +1299,7 @@ class Visitors(unittest.TestCase):
             c.close()
 
     def test_웹으로_나가는_파일은_정해_둔_것뿐이다(self):
-        for path in ("/", "/?from=chat", "/game.js", "/draw.js"):
+        for path in ("/", "/?from=chat", "/game.js", "/draw.js", "/air.js", "/sound.js"):
             self.assertEqual(self.call(path)[0], 200)
         for path in ("/server.py", "/start.command", "/plays/", "/._game.js", "/../server.py", "/%2e%2e/server.py", "/web/game.js", "/data/day1.json"):
             self.assertEqual(self.call(path)[0], 404)

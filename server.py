@@ -17,7 +17,7 @@ import guests
 HERE = Path(__file__).resolve().parent
 PORT = int(os.environ.get("FACTORY_PORT", "8796"))
 FILES = {"/": ("index.html", "text/html"), "/draw.js": ("draw.js", "text/javascript"),
-         "/game.js": ("game.js", "text/javascript")}
+         "/game.js": ("game.js", "text/javascript"), "/air.js": ("air.js", "text/javascript"), "/sound.js": ("sound.js", "text/javascript")}
 lock = threading.Lock()     # 게임 상태를 읽고 고칠 때 잡는다
 line = guests.AiLine()      # AI는 한 번에 한 명만 부른다 (PC 한 대를 나눠 쓴다). 발표자가 맨 앞이다
 seats = guests.Seats()      # 도메인으로 들어온 방문자들의 판
