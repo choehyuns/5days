@@ -241,7 +241,7 @@ def opinion(day, key, stock=0):
             except (ValueError, KeyError, TypeError, AttributeError):
                 text = raw
             said = {n for n in re.findall(r"([\d,]+)\s*개(?!월)", text)} - {str(day["order"].get("free", 0))}
-            return "몇 개를 만들지는 네가 정할 일이 아니다. 개수는 하나도 말하지 않는다" if said else {"text": text} if text else None
+            return "몇 개를 만들지는 네가 정할 일이 아니다. 개수는 하나도 말하지 않는다" if said else off_yesterday(day, key, text) or ({"text": text} if text else None)
     if key == "production" and day["order"]["qty"] > max(m["capacity"] for m in day["modes"].values()) + stock:
         user += '\nJSON으로만 답한다: {"text": "공장장에게 하는 말"}'
 
@@ -252,7 +252,7 @@ def opinion(day, key, stock=0):
                 text = raw
             if re.search(r"잔업[을은]?\s*(?:선택|고를)[^.]{0,4} 수 없", text) and any(m["fatigue"] > 0 for m in day["modes"].values()):
                 return "오늘도 잔업을 고를 수 있다. 바라지 않는다면 왜 바라지 않는지를 말한다"
-            return off_total(day, stock, text) or ({"text": text} if text else None)
+            return off_total(day, stock, text) or off_yesterday(day, key, text) or ({"text": text} if text else None)
     return speak(system, user, {"text": agent["script"]}, system + user, read, schema=SAY if read else None, card=card(agent["name"], key, "첫 대사", key, *known(day, key)))
 
 
@@ -443,6 +443,25 @@ def off_total(day, stock, text):
     return None
 
 
+WAYS = r"여유 가동|정상 가동|검사 가동|철판 급송|대체 철판|있는 철판만|긴급 수리|잔업(?! ?없|을? 안)"
+DID = re.compile(rf"어제(?:처럼|와)[^.,!?]{{0,12}}?({WAYS})|어제(?:(?!오늘|지금)[^.,!?]){{0,40}}?({WAYS})(?:(?!오늘|지금)[^.,!?]){{0,20}}(?:었|았|했|셨|였|처리|완수|완료)|({WAYS})[은는을를]? 어제[^.,!?]{{0,8}}했")
+SKIP_CHECK = re.compile(r"(?:담당자|거래처|새벽모터스|심사단|큰별중공업)[^.!?]*검사(?:는|도|를)?\s*(?:안|않|없이|생략|면제|건너)")
+
+
+def yesterday(day, key):
+    """어제 고른 생산 방식의 이름. 1일차에는 없다."""
+    m = re.search(r"'([^']+)' 방식을 골랐다", day["agents"][key].get("memory") or "")
+    return m and m[1]
+
+
+def off_yesterday(day, key, text):
+    """어제의 생산 방식을 다른 이름으로 말하면 무엇이 틀렸는지 돌려준다. '정상 가동'이던 날을 '여유 가동'이었다고 한 적이 있다."""
+    was = yesterday(day, key)
+    if was and any(not any(w in was for w in hit if w) for hit in DID.findall(text)):
+        return f"어제의 생산 방식은 '{was}'이었다. 어제 다른 방식으로 만들었다고 말하지 않는다"
+    return None
+
+
 def off_fact(day, key, promise, can, text, after=None, early=None):
     """부장의 말이 코드가 아는 사실과 어긋나면 무엇이 틀렸는지 돌려준다. 의견에는 손대지 않는다."""
     if day.get("carry") and day["fatigue"] < 20 and TIRED.search(text):
@@ -451,6 +470,10 @@ def off_fact(day, key, promise, can, text, after=None, early=None):
         return "네 말투로 하는 존댓말이다. 자기를 '네가'라고 부르지 않는다"
     if "약속을 어겼다" in day["agents"][key].get("memory", "") and any("어제" in x and re.search(r"위약금[^.]{0,14}(?:않았|없었|없이|안 냈)", x) for x in re.split(r"[.!?]\s*", text)):
         return "어제는 약속보다 모자라게 보내 위약금을 냈다. 위약금이 없었다고 말하지 않는다"
+    if key == "sales" and SKIP_CHECK.search(text):  # 담당자가 "검사도 안 하겠다"고 했다며 지어낸 적이 있다
+        return "거래처는 검사를 안 하겠다고 말한 적이 없다. 거래처가 하지 않은 말을 했다고 하지 않는다"
+    if wrong := off_yesterday(day, key, text):
+        return wrong
     e = day.get("event")
     if e and e["id"] in DEFECT_EVENTS and WRONG_CAUSE.search(text):
         return f"{e['effect_text']}. 까닭은 오늘 아침의 일이다: {e['about']}. 투자나 다른 직원 때문이라고 말하지 않는다"
@@ -546,6 +569,9 @@ def rebut(day, key, promise, mode, stock, opinions, said, told, invest=None, sto
     facts = check_plan(day, key, promise, mode, stock, invest, stockpile)
     if key == "sales":  # 앞에서 한계를 듣고도 "전부 만들 수 있다"고 우긴 적이 있다
         facts.append("몇 개까지 만들 수 있는지는 생산부장이 한 말이 맞다. 너는 거래처와 매출만 근거로 든다.")
+        facts.append("거래처가 한 말은 여기 적힌 것이 전부다. 거래처나 담당자가 다른 약속이나 허락을 해 주었다고 말하지 않는다.")
+    if was := yesterday(day, key):
+        facts.append(f"어제의 생산 방식은 '{was}'이었다.")
     want, line = offer(day, key, promise, mode, stock, mine["stance"], invest)
     first = "\n".join(f"- {o['name']} [{o['stance']}]: {o['text']}" for o in opinions)
     talk = "\n".join(f"- {x['name']}이 {x['to']}에게: {x['text']}" for x in said)

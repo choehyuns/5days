@@ -330,9 +330,11 @@ function pick(px, py) {
   return !evening && u > 56 && u < 136 && v > -WALL && v < -8 ? null : undefined;
 }
 // 사람이나 상황판을 누르면 바로 열고, 빈 바닥이면 걸어간다
+// 누른 것. 면담 중에 아직 들을 말이 남았으면 상황판도 빈 곳으로 본다. 넓은 상황판이 잘못 눌려 대화가 닫히지 않게 한다
+const touched = (px, py) => { const hit = pick(px, py); return hit === null && mode === "talk" && !evening && !allHeard() ? undefined : hit; };
 function clickAt(px, py) {
   if (mode !== "walk" && mode !== "talk") return;
-  const hit = pick(px, py);
+  const hit = touched(px, py);
   if (hit !== undefined) return open(hit);
   if (mode === "talk") return;  // 대화 중에는 걷지 않는다
   const a = (px - OX) / HW, b = (py - OY) / HH, x = Math.floor((a + b) / 2), y = Math.floor((b - a) / 2);
@@ -489,6 +491,7 @@ async function openTalk(key) {
   typeOut(line.text, choices);
 }
 function choices() {
+  saidAt = performance.now();
   past(talkKey);
   const c = applicant(talkKey), left = c ? S.interview_left ?? 0 : S.questions_left;
   buttons("dAsk", "dBye", ...(c ? ["dHire"] : []), ...(!c || nextKey() ? ["dNext"] : []));
@@ -527,7 +530,25 @@ $("dForm").onsubmit = async e => {
   if (deal) setPromise(dealStep());  // 상황판에도 바로 적어 둔다
   typeOut(shown.text, () => { if (deal) $("dAsked").textContent = `${said}\n${dealText(deal)}. 상황판에 적어 두었습니다.`; choices(); });
 };
-$("dialog").onclick = e => { if (typing && e.target.tagName !== "BUTTON") finishTyping(); };
+// 대화 중에는 단추를 찾지 않아도 화면 아무 데나 누르면 다음으로 넘어간다. 말이 나오는 중이면 먼저 말을 끝까지 보여 준다
+let saidAt = 0;  // 말이 끝난 때. 두 번 빠르게 눌러 다음 사람까지 넘어가는 일을 막는다
+let goOn = null;  // 읽을 시간을 주며 기다리는 동안, 누르면 곧바로 다음 사람으로 넘어가게 하는 함수
+const linger = ms => new Promise(done => { const go = () => { if (goOn === go) goOn = null; clearTimeout(t); done(); }, t = setTimeout(go, ms); goOn = go; });
+function pressOn() {
+  if ($("dialog").hidden) return;
+  if (typing) return finishTyping();
+  if (goOn) return goOn();
+  if (!$("dMore").hidden && !$("dMore").disabled) return $("dMore").click();
+  // 면담에서는 부장의 말이 끝난 뒤에만 다음 사람(다 들었으면 상황판)으로 간다. 말을 기다리거나 질문을 쓰는 동안에는 그대로 두고, 지원자 앞에서는 뽑을지 정해야 하니 넘기지 않는다
+  if (mode === "talk" && !applicant(talkKey) && !$("dAsk").hidden && !$("dNext").hidden && performance.now() - saidAt > 400) $("dNext").click();
+}
+$("wrap").addEventListener("click", e => {
+  if (e.target.closest("button, input, a, label, form, .panel") || performance.now() - (cam.dragged || -999) < 80) return;
+  if (mode === "talk" && !e.target.closest("#dialog")) return pick2(e) === undefined ? pressOn() : undefined;  // 면담 중에 다른 사람을 누르면 그 사람에게 간다
+  if (String(getSelection())) return;  // 글자를 끌어 고르는 중
+  pressOn();
+});
+const pick2 = e => { const b = $("cv").getBoundingClientRect(); return touched((e.clientX - b.left) / b.width * cam.w + cam.x, (e.clientY - b.top) / b.height * cam.h + cam.y); };
 
 // ───────── 상황판: 들은 말, 알아낸 것, 지시안 ─────────
 function setupBoard() {
@@ -651,7 +672,7 @@ async function hearPlan() {
     $("dStamp").replaceChildren(stamp(said.stance, true));  // 말을 마치고 결재 도장을 찍는다
     $("dStamp").hidden = false;
     call = n + 1 < order.length ? api("opine", {}) : null;  // 읽는 동안 다음 사람이 생각한다
-    await pause(2000 + said.text.length * 60);  // 긴 말일수록 오래 보여 준다
+    await linger(2000 + said.text.length * 60);  // 긴 말일수록 오래 보여 준다
     if (my !== token) return;
   }
   if (canMeet(plan = lastPlan())) buttons("dBack", "dMeet");
@@ -684,7 +705,7 @@ async function holdMeeting() {
     $("dStamp").hidden = false;
     $("dAsked").textContent = `부장 회의: ${said.to}에게 (${said.stance === said.before ? "판단을 지켰다" : `${said.before}에서 ${said.stance}${said.stance === "조건부" ? "로" : "으로"} 바꿨다`})`;
     call = n + 1 < order.length ? api("debate", {}) : null;
-    await pause(2000 + said.text.length * 60);
+    await linger(2000 + said.text.length * 60);
     if (my !== token) return;
   }
   // 결론은 공장장의 몫이다
@@ -858,7 +879,13 @@ function drawEnd() {
     [a.production.name, `현장 피로 ${S.now.fatigue} → ${r.end.fatigue} (${sign(r.fatigue_change)})`],
     [a.quality.name, `불량 ${r.defects}개를 골라냈다`],
     ["지시안 검토", against().length ? `${against().join(", ")}의 반대를 무릅쓰고 확정` : "반대 없이 확정"]];
-  $("depts").replaceChildren(...lines.map(([who, text]) => { const li = el("li"); li.append(el("b", who + " "), text); return li; }));
+  const felt = [r.trust_change, -r.fatigue_change, 0].map(n => n > 0 ? "smile" : n < 0 ? "sad" : "");  // 신뢰가 오르고 피로가 풀리면 웃는다
+  $("depts").replaceChildren(...lines.map(([who, text], i) => {
+    const li = el("li"), look = ["sales", "production", "quality", "boss"][i], face = el("canvas");
+    drawFace(face, look, felt[i] || "");
+    li.append(face, el("b", who), el("span", text)); return li;
+  }));
+  drawFace($("logFace"), "recorder");
   $("log").textContent = S.record ? S.record.text : "기록 담당이 일지를 쓰는 중…";
   $("logTag").replaceChildren(...(S.record ? [tags(S.record)] : []));
   $("forecast").textContent = S.week ? "" : "내일 예고: " + r.forecast;  // 마지막 날에는 내일이 없다
@@ -890,6 +917,8 @@ function drawWeek(press) {
   $("wSum").replaceChildren(...[["닷새 동안 번 돈", won(w.earned)], ...(w.debt ? [["갚을 돈 / 금고", `${won(w.debt)} / ${won(S.result.end.cash)}`]] : []), ["거래처 신뢰도", w.trust], ["현장 피로", w.fatigue]]
     .map(([a, b]) => { const t = el("tr"); t.append(el("td", a), el("td", b)); return t; }));
   $("wTitle").textContent = w.title;
+  drawFace($("wFace"), "boss", w.contract || w.saved || w.paid ? "smile" : "sad");
+  drawFace($("wPen"), "recorder", w.contract || w.saved || w.paid ? "smile" : "");
   $("wRanks").hidden = S.guest && !S.ranks;  // 이전 서버에 붙은 화면에서는 방문자에게 감춘다
   $("wRanks").textContent = S.guest && !S.ranked ? "순위표에 올리기" : "순위표";
   $("wWhy").textContent = w.why || "";
@@ -910,7 +939,7 @@ async function openGrade() {
   if (writing()) watchRecord();
   for (const x of scores()) {
     const row = el("li", null, "score"), face = el("canvas"), body = el("div"), text = el("p", "점수를 적는 중…", "wait"), mark = el("div", null, "mark");
-    drawFace(face, x.look);
+    drawFace(face, x.look); face.look = x.look;
     body.append(el("b", x.name), text); row.append(face, body, mark);
     $("gRows").append(row); rows.push([x.key, body, text, mark]);
   }
@@ -923,6 +952,7 @@ async function openGrade() {
     if (x.text) body.firstChild.after(tags({unknown: [], ...x, unknown: x.unknown || []}));
     const bar = el("span", null, "pips"); for (let i = 1; i <= 10; i++) bar.append(el("i", null, i <= x.score ? "full" : ""));
     mark.append(el("b", x.score), bar); mark.classList.add("press");
+    const face = body.previousSibling; drawFace(face, face.look, x.score >= 8 ? "smile" : x.score <= 3 ? "angry" : x.score <= 5 ? "sad" : "");  // 매긴 점수가 얼굴에 드러난다
     await wait(900);
     if (my !== token) return;
   }
@@ -1152,7 +1182,12 @@ function openList() {  // 지원자 명단: 서류 한 장에 모아 본다
   }));
   const said = S.advice;  // 인사담당의 추천
   $("listAdvice").hidden = !said;
-  if (said) $("listAdvice").replaceChildren(el("b", "인사담당의 추천 "), said.text, tags({unknown: [], ...said}));
+  if (said) {
+    const face = el("canvas"), body = el("div");
+    drawFace(face, "hr", "smile");
+    body.append(el("b", "인사담당의 추천 "), said.text, tags({unknown: [], ...said}));
+    $("listAdvice").replaceChildren(face, body);
+  }
   $("askHr").hidden = !("advice" in S) || !!said || !!S.hired;
   $("askHr").disabled = busy;
   $("askHr").textContent = busy ? "인사담당이 면접하는 중…" : "인사담당에게 맡기기";
@@ -1231,7 +1266,9 @@ $("askHr").onclick = async () => {
     $("dTags").replaceChildren(...(source ? [tags({unknown: [], source})] : []));
     let done = false;
     typeOut(text, () => { done = true; });
-    for (let t = 1300 + text.length * 45; t > 0 && !hurry; ) { await pause(100); if (done) t -= 100; }
+    let left = 1300 + text.length * 45; const go = goOn = () => { left = 0; };  // 누르면 기다리지 않고 다음 말로
+    while (left > 0 && !hurry) { await pause(100); if (done) left -= 100; }
+    if (goOn === go) goOn = null;
   };
   let call = api("advise", {});
   for (let i = 0; i <= applicants().length; i++) {
@@ -1447,7 +1484,7 @@ addEventListener("keydown", e => {
   if (mode === "talk" || mode === "review") {
     if (e.code === "Escape") (mode === "talk" ? closeTalk : openBoardAgain)();
     else if (mode === "talk" && !inText && /^Digit[1-4]$/.test(e.code) && !e.repeat) open(byNumber(Number(e.code[5])));
-    else if (typing && !inText && press) { finishTyping(); e.preventDefault(); }
+    else if ((typing || goOn) && !inText && press) { pressOn(); e.preventDefault(); }
     return;
   }
   if (mode === "decide" && e.code === "Escape") return $("decideBack").click();
@@ -1493,7 +1530,8 @@ function fit() {
   const k = Math.max(1, phone.matches ? Math.round(d * Math.min(w / 215, h / 190)) : Math.round(d * innerHeight * 0.125 / 41), Math.ceil(d * w / WORLD.w), Math.ceil(d * h / WORLD.h)) + (document.body.classList.contains("telling") && !phone.matches ? 1 : 0);  // 이야기 장면은 한 단계 가까이
   const cv = $("cv");
   cam.w = Math.min(WORLD.w, Math.ceil(w * d / k)); cam.h = Math.min(WORLD.h, Math.ceil(h * d / k));  // 큰 점으로 센 화면 크기. 그림은 FINE배로 촘촘하다
-  cv.width = cam.w * FINE; cv.height = cam.h * FINE;
+  PAINT.out = PAINT.ready ? Math.max(2, Math.min(4, k)) : FINE;  // 만화풍 그림은 화면의 점 하나하나까지 곱게 그린다
+  cv.width = cam.w * PAINT.out; cv.height = cam.h * PAINT.out; cv.classList.toggle("pic", PAINT.ready);
   cam.k = k / d;
   cv.style.width = cam.w * cam.k + "px"; cv.style.height = cam.h * cam.k + "px";
   cam.set = false;
@@ -1504,6 +1542,7 @@ function fit() {
   if (mode === "decide") pack();
 }
 addEventListener("resize", fit);
+PAINT.then && PAINT.then.push(fit);  // 그림을 다 받으면 만화풍으로 바뀐다
 fit();
 drawIcon($("coin"), "coin");
 document.documentElement.style.setProperty("--ask", `url(${icon("ask").img.toDataURL()})`);

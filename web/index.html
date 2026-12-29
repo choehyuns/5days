@@ -316,6 +316,44 @@ legend{padding:0;margin-bottom:3px}
   #dPicks{grid-column:1/-1;margin:4px 10px 8px}#dStamp{grid-column:3;grid-row:1/3;align-self:center;margin:0;width:80px;height:80px}
   #dStamp .stamp{zoom:1.1}
 }
+/* 서류: 그림 속 책상 위에 종이가 놓인다. 책상은 이야기의 장면 그림을 흐리게 깐 것이다 */
+#desk{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .25s;background:#3a2a1c}
+#desk::before{content:"";position:absolute;inset:-40px;background:url(/art/desk.webp) center/cover;filter:blur(6px) brightness(1.12)}
+#desk::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 80% 90% at 50% 45%,#0000 40%,#160d0866)}
+#wrap:has(>.panel.full:not([hidden])) #desk{opacity:1}
+#wrap:has(>:is(#ending,#list,#grade,#week,#ranks):not([hidden])) #desk::before{filter:blur(6px) saturate(.8) brightness(.72)}
+#wrap:has(>:is(#ending,#list,#grade,#week,#ranks):not([hidden])) #desk::after{background:radial-gradient(ellipse 62% 70% at 50% 40%,#ffb84a38,#0a081455 80%)}
+.panel,.panel.full{--edgePaper:#b7a77d;background:var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .55 0 0 0 0 .43 0 0 0 0 .22 0 0 0 .22 -.07'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  box-shadow:0 0 0 1px var(--edgePaper),inset 0 0 70px #c9a25a2e,7px 7px 0 -1px #f1e8cd,7px 7px 0 0 var(--edgePaper),13px 13px 0 -1px #e6dbba,13px 13px 0 0 #9d8d64,0 26px 60px #000b}
+.panel.full{height:calc(min(610px,var(--ph)) - 30px);translate:0 -3px}
+@media(min-width:721px){.panel.full{overflow:hidden}.panel.full>.row{position:static;background:none;margin-bottom:0;padding:9px 0 14px;border-color:#cdbb8a}
+  .panel.full .cols{flex:1 1 0;min-height:0;overflow:auto}
+  .plan,#cards,.panel.full .cols,#rosterBox,#ranksBox{background:none;padding-bottom:16px;mask-image:linear-gradient(#000 calc(100% - 14px),#0000)}.plan.tight{padding-bottom:12px}}
+.docTitle{color:#2a2433}.docHead{border-bottom-color:#8a6a3a}
+.panel .approval{background:#fffdf4}
+.panel canvas.pic{box-shadow:0 0 0 3px #fff,0 0 0 4px #a8986e,1px 4px 7px #3a2a1066}
+.op{grid-template-columns:62px minmax(0,1fr)}.op canvas{width:58px;height:64.4px;margin:4px}
+.tight .op{grid-template-columns:54px minmax(0,1fr)}.tight .op canvas{width:50px;height:55.6px}
+.pick:has(:checked){background:#ffe0ad;box-shadow:inset 4px 0 0 #e07b1f}
+.ledger td,#wChecks td,#wChecks th{background-color:#fffdf4a0}.ledger td:first-child,#wChecks th,#rosterTable thead th,#ranksTable thead th{background:#efe4c4;color:#5a451f}
+.ledger tr.sum td{background:#fff3d2;border-color:#8a6a3a}
+#rosterTable .group th{background:#e9dcb6;color:#5a451f}
+#rosterTable canvas{width:64px;height:71px;margin:4px}#rosterTable td:first-child{width:90px}#rosterTable .old canvas{width:46px;height:51px;margin:5px auto}
+#rosterTable tbody tr:not(.group):hover{background:#fff6dc}
+.score{padding:3px 4px}.score canvas{width:62px;height:69px;margin:4px;box-shadow:none}.score p{font-size:17px;line-height:1.35}.mark b{font-size:32px}#gRows{padding:2px 0}#gTotal b{font-size:38px}
+.card{background:#fffef8;box-shadow:0 0 0 1px #b7a77d,3px 5px 0 #d9cca4,0 9px 18px #3a2a1033}
+.card canvas{width:108px;height:120px;margin:4px 4px 10px}
+#tList canvas{width:42px;height:46.7px;margin:4px 3px}
+#listAdvice,.memo{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 16px;align-items:start}#listAdvice[hidden]{display:none}#listAdvice{border-left:0;padding:10px 14px;box-shadow:0 0 0 1px #d9b870,2px 3px 0 #ecd9a8}
+.memo canvas,#listAdvice canvas{width:66px;height:73.3px;margin:4px}.memo{gap:0 12px}#wTitle{font-size:27px}#wText,#log{font-size:16px;line-height:1.5}
+#depts{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}#depts li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 8px;padding:4px 0;font-size:14px;line-height:1.35;align-items:center}#depts canvas{grid-row:1/3}#depts b{align-self:end}#depts span{align-self:start}#depts canvas{width:44px;height:49px;margin:4px}
+#ending .cols{gap:6px 32px}#ending #forecast{margin:12px 0 0;padding:8px 12px;background:#fff3d9;box-shadow:0 0 0 1px #d9b870;color:#5a451f;font-size:15px}#forecast:empty{display:none}
+#intro .strip{height:112px;margin:-26px -32px 16px;background:url(/art/gate.webp) center 62%/cover;box-shadow:inset 0 -26px 26px -14px var(--paper)}#intro.busy .strip{display:none}
+#intro canvas.pic{margin:4px}
+#dWho b{padding:2px 12px 3px;background:#2f836d;color:#fff}
+#menu{box-shadow:0 0 0 1px #b7a77d,6px 6px 0 -1px #f1e8cd,6px 6px 0 0 #b7a77d,0 24px 60px #000b}
+@media(max-width:720px){#desk{display:none}.panel,.panel.full{translate:none;box-shadow:0 0 0 1px #b7a77d,3px 4px 0 #d9cca4}.card canvas{width:92px;height:102px}#intro .strip{margin:-18px -16px 12px;height:96px}#rosterTable td:first-child{width:auto}.memo canvas,#listAdvice canvas{width:60px;height:66.7px}}
+@media(max-height:760px){#intro .strip{display:none}}
 </style>
 </head>
 <body>
@@ -330,6 +368,7 @@ legend{padding:0;margin-bottom:3px}
       <div id="cg" aria-hidden="true"></div>
       <div id="storyTop" hidden><b id="storyWhen"></b><span id="storyWhere"></span></div>
     </div>
+    <div id="desk" aria-hidden="true"></div>
     <p id="msg" role="alert" hidden></p>
     <section id="title" hidden aria-label="첫 화면">
       <canvas id="logo" role="img" aria-label="닷새"></canvas>
@@ -375,13 +414,14 @@ legend{padding:0;margin-bottom:3px}
     </div>
 
     <section id="intro" class="panel" hidden>
+      <div class="strip" aria-hidden="true"></div>
       <h2 id="iTitle"></h2>
       <div id="iNew" hidden></div>
       <p id="iStory"></p>
       <div id="iEvent" hidden></div>
       <p id="iDebt"></p>
       <div id="iHelp">
-      <p><b>영업부장, 생산부장, 품질부장</b>의 말을 들으세요. 사람이나 이름표를 누르면 바로 대화가 열리고, 대화하다가 다른 사람을 눌러도 바로 넘어갑니다. 세 사람은 원하는 것이 서로 다르고, 묻기 전에는 꺼내지 않는 속사정이 있습니다. 영업부장에게 <b>나눠 보내도 되는지</b> 물으면 거래처의 답을 받아 오고, 합의한 것은 정산에 반영됩니다. 질문은 하루에 <b id="iAsk"></b>번뿐입니다.</p>
+      <p><b>영업부장, 생산부장, 품질부장</b>의 말을 들으세요. 사람이나 이름표를 누르면 바로 대화가 열리고, 말이 끝난 뒤 화면 빈 곳을 누르면 다음 사람에게 갑니다. 세 사람은 원하는 것이 서로 다르고, 묻기 전에는 꺼내지 않는 속사정이 있습니다. 영업부장에게 <b>나눠 보내도 되는지</b> 물으면 거래처의 답을 받아 오고, 합의한 것은 정산에 반영됩니다. 질문은 하루에 <b id="iAsk"></b>번뿐입니다.</p>
       <p>다 들었으면 뒤쪽 벽의 <b>상황판</b>을 눌러 작업지시서를 쓰세요. 세 사람이 읽고 결재란에 찬성, 조건부, 반대 도장을 찍습니다. 고쳐서 한 번 더 보여 주거나, 반대를 무릅쓰고 확정할 수 있습니다.</p>
       <p class="keys">말 옆의 <span class="tag">AI</span> 표시는 방금 AI가 지은 말, <span class="tag script">대본</span> 표시는 AI가 꺼져 있을 때 나오는 미리 써 둔 말입니다. 돈과 수량은 모두 코드가 계산합니다.</p>
       <p class="keys">말 듣기: 부서장을 클릭(터치)하거나 숫자키 1·2·3<br>지시하기: 상황판을 클릭(터치)하거나 숫자키 4<br>둘러보기: 그림을 끌거나 오른쪽 위의 사무실·작업장 단추 (방향키로 걸을 수도 있습니다)</p>
@@ -426,12 +466,11 @@ legend{padding:0;margin-bottom:3px}
       </div>
       <p id="lost" role="alert" hidden></p>
       <div class="cols">
-        <table id="ledger" class="ledger"></table>
+        <div><table id="ledger" class="ledger"></table><p id="forecast"></p></div>
         <div>
           <ul id="depts"></ul>
-          <b>공장 일지</b> <span id="logTag"></span>
-          <p id="log" aria-live="polite"></p>
-          <p id="forecast"></p>
+          <div class="memo"><canvas id="logFace"></canvas><div><b>공장 일지</b> <span id="logTag"></span>
+          <p id="log" aria-live="polite"></p></div></div>
         </div>
       </div>
       <div class="row"><button id="toHire" class="go" hidden>면접 보기</button><button id="next" class="go" hidden>다음 날로</button><button id="toWeek" class="go" hidden>닷새 평가 보기</button><button id="toTrace">에이전트 기록</button><button id="again"></button><button id="first" hidden>1일차부터 다시 하기</button></div>
@@ -463,9 +502,9 @@ legend{padding:0;margin-bottom:3px}
           <table id="wSum" class="ledger"></table>
         </div>
         <div>
-          <div class="wType"><b>공장장 유형</b><p id="wTitle"></p><p id="wWhy"></p></div>
-          <b>기록 담당의 총평</b> <span id="wTag"></span>
-          <p id="wText" aria-live="polite"></p>
+          <div class="wType memo"><canvas id="wFace"></canvas><div><b>공장장 유형</b><p id="wTitle"></p><p id="wWhy"></p></div></div>
+          <div class="memo"><canvas id="wPen"></canvas><div><b>기록 담당의 총평</b> <span id="wTag"></span>
+          <p id="wText" aria-live="polite"></p></div></div>
         </div>
       </div>
       <div class="row"><button id="wFinale" class="go">석 달 뒤 보기</button><button id="wTrace">에이전트 기록</button><button id="wRanks">순위표</button><button id="wFirst">1일차부터 다시 하기</button><button id="wBack">생산일보 다시 보기</button></div>
@@ -521,6 +560,8 @@ legend{padding:0;margin-bottom:3px}
 </main>
 <script src="/draw.js"></script>
 <script src="/air.js"></script>
+<script src="/paint.js"></script>
+<script>if (typeof PAINT === "undefined") window.PAINT = {ready: false};  // 다시 켜지 않은 이전 서버에는 만화풍 그림이 없다</script>
 <script src="/sound.js"></script>
 <script src="/story.js"></script>
 <script>  // 이야기 파일을 받지 못했으면(다시 켜지 않은 이전 서버) 이야기 없이 진행한다

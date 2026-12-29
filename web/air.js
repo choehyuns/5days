@@ -9,7 +9,7 @@ const mixTo = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 // 방 바깥만 칠하도록 자른다. 방은 지붕을 걷어 낸 모습이라 안에는 비가 오지 않는다
 function outside(c, cam) {
   c.beginPath();
-  c.rect(cam.x, cam.y, c.canvas.width / FINE, c.canvas.height / FINE);
+  c.rect(cam.x, cam.y, c.canvas.width / (c.out || FINE), c.canvas.height / (c.out || FINE));
   const p = [[0, 0, WALL + 6], [COLS + 0.3, 0, WALL + 6], [COLS + 0.3, 0, 0], [COLS + 0.3, ROWS + 0.3, 0], [0, ROWS + 0.3, 0], [0, ROWS + 0.3, WALL + 6]];
   p.forEach(([x, y, z], i) => c[i ? "lineTo" : "moveTo"](isoX(x, y), isoY(x, y) - z));
   c.closePath();
@@ -73,7 +73,7 @@ function drawSkyLife(c, w, cam) {
 
 // ───────── 사람과 가구 위에 덧입히는 것 ─────────
 function drawAir(c, w, cam) {
-  const t = w.still ? 0 : w.time / 1000, vw = c.canvas.width / FINE, vh = c.canvas.height / FINE;
+  const t = w.still ? 0 : w.time / 1000, vw = c.canvas.width / (c.out || FINE), vh = c.canvas.height / (c.out || FINE);
   const wrap = (v, size) => ((v % size) + size) % size;
   if (!w.still) {
     const [r, l] = sunOf(w), sun = Math.max(r, l);
@@ -114,7 +114,7 @@ function drawTone(c, w, cam) {
   let col = mixTo([255, 255, 255], mixTo(a[1], b[1], k), (a[2] + (b[2] - a[2]) * k) * (1 - w.night) * (gloomy(w) ? 0.3 : 1));
   if (gloomy(w) && w.night < 0.5) col = mixTo(col, [196, 212, 230], 0.42);
   if (col.every(v => v > 252)) return;
-  c.save(); c.globalCompositeOperation = "multiply"; dot(c, cam.x, cam.y, c.canvas.width / FINE, c.canvas.height / FINE, `rgb(${col})`); c.restore();
+  c.save(); c.globalCompositeOperation = "multiply"; dot(c, cam.x, cam.y, c.canvas.width / (c.out || FINE), c.canvas.height / (c.out || FINE), `rgb(${col})`); c.restore();
 }
 // 밤의 불빛은 어둠을 곱한 뒤에 더한다
 const glows = {};

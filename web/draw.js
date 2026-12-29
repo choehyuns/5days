@@ -3,7 +3,7 @@
 // 2:1로 비스듬히 내려다본다. 칸 (x, y)에서 x는 화면 오른쪽 아래, y는 왼쪽 아래로 간다. 모든 좌표는 정수 점이다.
 
 const COLS = 20, ROWS = 18, SPLIT = 11, HW = 16, HH = 8;      // 방 크기(칸)와 한 칸의 절반 폭·높이(점)
-const WORLD = {w: 1040, h: 540}, OX = 448, OY = 132;  // 그림 전체 크기와 방의 맨 위 모서리
+const WORLD = {w: 960, h: 540}, OX = 448, OY = 132;  // 그림 전체 크기와 방의 맨 위 모서리
 const ROOM = {x: OX - ROWS * HW, y: OY - 46, w: (COLS + ROWS) * HW, h: (COLS + ROWS) * HH + 50};
 const isoX = (x, y) => OX + (x - y) * HW, isoY = (x, y) => OY + (x + y) * HH;
 const WALL = 42, LINE = "#2f2a3d";
@@ -415,10 +415,12 @@ const BELT = {x1: 11, x2: 17, y: 3}, PALLET = {x: 18, y: 3}, BIN = {x: 14, y: 8}
 // 뽑은 직원이 앉거나 서서 일하는 네 자리: 사무실 둘, 작업장 둘
 const SEATS = [{x: 4, y: 4, dir: "down", sit: true}, {x: 4, y: 7, dir: "up", sit: true}, {x: 16, y: 7, dir: "down"}, {x: 16, y: 10, dir: "down"}];
 
+function thingOf(name, v) {  // 물건의 그림과, 칸의 가운데에 놓는 둥근 물건인지
+  const t = THINGS[name], W = (t.w + t.d) * HW + 6, H = (t.w + t.d) * HH + t.tall + 6, center = name === "coil" || name === "drum";
+  return {center, s: sprite(name + "|" + v, W + 8, H, t.d * HW + 7, t.tall + 2 + (center ? 8 : 0), k => t.paint(k, v), t.line === null ? null : LINE)};
+}
 function thing(c, name, x, y, v) {
-  const t = THINGS[name], W = (t.w + t.d) * HW + 6, H = (t.w + t.d) * HH + t.tall + 6;
-  const center = name === "coil" || name === "drum";
-  const s = sprite(name + "|" + v, W + 8, H, t.d * HW + 7, t.tall + 2 + (center ? 8 : 0), k => t.paint(k, v), t.line === null ? null : LINE);
+  const t = THINGS[name], W = (t.w + t.d) * HW + 6, {s, center} = thingOf(name, v);
   if (name !== "belt" && !center) stampAt(c, sprite("shadow" + t.w + t.d, W + 16, (t.w + t.d) * HH + 12, t.d * HW + 8, 3, k => flat(k, 0.1, 0.14, 0, t.w + 0.12, t.d + 0.12, "rgba(38,24,34,.26)"), null), isoX(x, y), isoY(x, y));
   stampAt(c, s, isoX(x, y), isoY(x, y) + (center ? 4 : 0));
 }
@@ -464,31 +466,34 @@ function drawStock(c, w) {
   const order = [[0, 0], [1, 0], [0, 1], [2, 0], [1, 1], [0, 2], [2, 1], [1, 2], [2, 2]];
   for (let i = 0; i < w.pallet; i++) { const [a, b] = order[i % 9], z = Math.floor(i / 9); drawBox(c, isoX(PALLET.x + 0.15 + a * 0.58, PALLET.y + 0.15 + b * 0.58), isoY(PALLET.x + 0.15 + a * 0.58, PALLET.y + 0.15 + b * 0.58) - 5 - z * 8, false, false, i); }
 }
+const scannerSprite = () => sprite("scanner", 44, 60, 22, 40, k => { cube(k, 0.3, 0.02, 0, 0.16, 0.12, 26, T3("#a8d5f5", "#5b9fd0", "#4a86b4")); cube(k, 0.3, 0.86, 0, 0.16, 0.12, 26, T3("#a8d5f5", "#5b9fd0", "#4a86b4")); cube(k, 0.12, 0, 26, 0.52, 1, 9, WHITE); onL(k, 0.12, 1, 35, 2, 2, 5, 4, "#173a44"); onR(k, 0.64, 1, 35, 3, 2, 8, 2, "#5b9fd0"); });
 function drawScanner(c, w) {
-  const s = sprite("scanner", 44, 60, 22, 40, k => { cube(k, 0.3, 0.02, 0, 0.16, 0.12, 26, T3("#a8d5f5", "#5b9fd0", "#4a86b4")); cube(k, 0.3, 0.86, 0, 0.16, 0.12, 26, T3("#a8d5f5", "#5b9fd0", "#4a86b4")); cube(k, 0.12, 0, 26, 0.52, 1, 9, WHITE); onL(k, 0.12, 1, 35, 2, 2, 5, 4, "#173a44"); onR(k, 0.64, 1, 35, 3, 2, 8, 2, "#5b9fd0"); });
+  const s = scannerSprite();
   stampAt(c, s, isoX(SCAN, BELT.y), isoY(SCAN, BELT.y));
   c.save(); c.translate(isoX(SCAN, BELT.y), isoY(SCAN, BELT.y));
   cube(c, 0.5, 0.4, 35, 0.12, 0.12, 3, w.beltOn ? T3("#a5ffcb", "#35c77b", "#249a5c") : T3("#ffe58a", "#f4bd2f", "#dfa02a"));
   if (w.beltOn) { const z = w.still ? 6 : 2 + Math.floor(w.time / 80) % 12; for (let i = 0; i < 12; i++) dot(c, 5 - i, -10 - z + (i >> 1), 1, 1, "#ff5a4a"); }
   c.restore();
 }
-function drawTruck(c, w) {
-  if (w.truckX > COLS + 12) return;
-  const s = sprite("truck" + w.truckLoad, 130, 110, 40, 46, k => {
+const truckSprite = load => sprite("truck" + load, 130, 110, 40, 46, k => {
     for (const x of [0.4, 1.3, 3.1]) { const sx = Math.round((x + 0.3 - 1.95) * HW), sy = Math.round((x + 0.3 + 1.95) * HH); blob(k, sx, sy - 4, 5, 5, "#313746"); blob(k, sx, sy - 4, 2, 2, "#c9d3cf"); }
     cube(k, 0, 0.1, 5, 2.6, 1.8, 4, DARK);
     cube(k, 0, 0.1, 9, 2.6, 0.12, 13, WHITE); cube(k, 0, 0.22, 9, 2.6, 1.56, 1, T3("#a9b5b9", "#7f8e9a", "#7f8e9a"));
-    for (let i = 0; i < w.truckLoad; i++) { const a = i % 4, b = Math.floor(i / 4) % 3; cube(k, 0.12 + a * 0.6, 0.3 + b * 0.5, 10, 0.52, 0.44, 10, BOXT[i % 3]); }
+    for (let i = 0; i < load; i++) { const a = i % 4, b = Math.floor(i / 4) % 3; cube(k, 0.12 + a * 0.6, 0.3 + b * 0.5, 10, 0.52, 0.44, 10, BOXT[i % 3]); }
     cube(k, 2.52, 0.1, 9, 0.12, 1.8, 13, WHITE); cube(k, 0, 1.78, 9, 2.6, 0.12, 9, T3("#ffffff", "#e8eeee", "#c0cbc9", "#ffffff")); onL(k, 0, 1.9, 18, 6, 3, 28, 3, "#4fa58e");
     const cab = T3("#7fd0b8", "#3fa287", "#2f836d", "#bff0e0"); cube(k, 2.75, 0.15, 5, 1.15, 1.7, 13, cab); cube(k, 2.75, 0.2, 18, 0.85, 1.6, 12, cab);
     onL(k, 2.75, 1.8, 30, 2, 2, 9, 8, "#bfeaf8"); onR(k, 3.6, 1.8, 30, 2, 2, 21, 8, "#bfeaf8"); onR(k, 3.6, 1.8, 30, 4, 3, 4, 7, "#ffffff"); onR(k, 3.9, 1.85, 18, 2, 6, 4, 3, "#fff0a0"); onR(k, 3.9, 1.85, 18, 21, 6, 4, 3, "#fff0a0"); onR(k, 3.9, 1.85, 18, 8, 7, 11, 3, "#313746");
   });
+function drawTruck(c, w) {
+  if (w.truckX > COLS + 12) return;
+  const s = truckSprite(w.truckLoad);
   const x = Math.round(isoX(w.truckX, TRUCK.y)), y = Math.round(isoY(w.truckX, TRUCK.y)), hop = w.truckX > TRUCK.x && !w.still ? Math.floor(w.time / 90) % 2 : 0;
   stampAt(c, s, x, y - hop);
   if (w.truckX > TRUCK.x && !w.still) for (let i = 0; i < 4; i++) { const p = (w.time / 700 + i / 4) % 1; blob(c, Math.round(x - 8 - p * 18), Math.round(y + 14 - p * 12), 2 + Math.floor(p * 4), 1 + Math.floor(p * 3), p < 0.5 ? "#c9d3d8" : "#e4ebee"); }
 }
+const lowOf = along => sprite("low" + along, 44, 40, 20, 16, k => along === "x" ? cube(k, 0, 0, 0, 1, 0.25, 8, T3("#fffdf0", "#f0e6ca", "#d8ccac", "#ffffff")) : cube(k, 0, 0, 0, 0.25, 1, 8, T3("#fffdf0", "#d8ccac", "#eadfc2", "#ffffff")), null);
 function lowWall(c, x, y, along) {  // 앞쪽의 낮은 벽 한 칸
-  const s = sprite("low" + along, 44, 40, 20, 16, k => along === "x" ? cube(k, 0, 0, 0, 1, 0.25, 8, T3("#fffdf0", "#f0e6ca", "#d8ccac", "#ffffff")) : cube(k, 0, 0, 0, 0.25, 1, 8, T3("#fffdf0", "#d8ccac", "#eadfc2", "#ffffff")), null);
+  const s = lowOf(along);
   stampAt(c, s, isoX(x, y), isoY(x, y));
 }
 function tree(c, x, y, v, w) {
@@ -782,7 +787,7 @@ function drawWorld(c, w, cam) {
   drawAir(c, w, cam);
   drawGlow(c, w);
   for (const f of w.floats) {  // 떠오르는 숫자
-    const pic = floater(f.icon, f.text, f.color), half = Math.round(pic.img.width / 2) + 2, right = cam.x + c.canvas.width / FINE;
+    const pic = floater(f.icon, f.text, f.color), half = Math.round(pic.img.width / 2) + 2, right = cam.x + c.canvas.width / (c.out || FINE);
     let x = Math.round(isoX(f.x, f.y));
     if (x > cam.x - 10 && x < right + 10) x = Math.max(cam.x + half, Math.min(right - half, x));  // 화면 가장자리에서 숫자가 잘리지 않게
     const y = Math.round(isoY(f.x, f.y) - f.z - (w.still ? 0 : f.age * 16));

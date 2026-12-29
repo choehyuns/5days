@@ -1437,10 +1437,20 @@ class Visitors(unittest.TestCase):
             self.assertEqual(c.getresponse().status, code)
             c.close()
 
+    def test_만화풍_공장에_쓰는_그림이_모두_있다(self):
+        web = Path(__file__).parent / "web"
+        paint = (web / "paint.js").read_text(encoding="utf-8")
+        need = set(re.findall(r'"(day|snow|night|nsnow|rain|goods|old|oldnight|people)"', paint)) | {"day", "people"}
+        self.assertLessEqual(need, {p.stem for p in (web / "map").glob("[a-z]*.webp")})
+        who = re.search(r"const WHO = \[(.*?)\]", paint, re.S)[1]
+        names = re.findall(r'"(\w+)"', who)
+        self.assertEqual((len(names), len(set(names))), (28, 28))
+        self.assertIn('src="/paint.js"', (web / "index.html").read_text(encoding="utf-8"))
+
     def test_웹으로_나가는_파일은_정해_둔_것뿐이다(self):
-        for path in ("/", "/?from=chat", "/game.js", "/draw.js", "/air.js", "/sound.js", "/story.js"):
+        for path in ("/", "/?from=chat", "/game.js", "/draw.js", "/air.js", "/sound.js", "/story.js", "/paint.js"):
             self.assertEqual(self.call(path)[0], 200)
-        for path in ("/faces/sales.webp", "/art/gate.webp"):
+        for path in ("/faces/sales.webp", "/art/gate.webp", "/map/day.webp", "/map/people.webp"):
             c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
             c.request("GET", path, headers=self.TUNNEL)
             r = c.getresponse()
@@ -1779,6 +1789,28 @@ class FiveDays(unittest.TestCase):
         row = {"key": "client", "name": "담당자", "look": "client", "cares": "약속", "score": 4, "script": "대본", "fact": "닷새 가운데 하루만 약속한 수량을 못 채웠고, 나머지 날은 지켰다."}
         ai_on(self, side_effect=['{"text": "한 번도 채우지 못했습니다."}', '{"text": "하루를 어기셔서 섭섭합니다."}'])
         self.assertEqual(agents.grade(row)["text"], "하루를 어기셔서 섭섭합니다.")
+
+    def test_yesterday_way_and_client_words(self):
+        """어제의 생산 방식을 바꿔 말하거나, 거래처가 하지 않은 말을 지어내면 다시 시킨다."""
+        def day(was):
+            memory = f"어제 공장장은 430개를 약속하고 '{was}' 방식을 골랐다."
+            return {"agents": {k: {"memory": memory} for k in ("sales", "production", "quality")}, "fatigue": 40}
+        for was, text, off in (
+                ("정상 가동", "영업부장님, 어제 430개를 모두 보내셨던 것은 여유 가동으로 가능한 일이셨습니다.", True),
+                ("정상 가동", "어제 430개를 모두 보내셨던 것은 여유 가동이었음을 기억해 주시기 바랍니다.", True),
+                ("정상 가동", "어제처럼 잔업으로 가시죠.", True),
+                ("정상 가동", "검사 가동은 어제 이미 했고, 오늘은 정상 가동으로 해야 합니다.", True),
+                ("정상 가동", "오늘은 어제와 마찬가지로 정상 가동 방식이 좋겠습니다.", False),
+                ("정상 가동", "어제는 잔업 없이 잘 끝났습니다.", False),
+                ("정상 가동", "어제 약속한 200개를 오늘 잔업으로 완료했으면 합니다.", False),
+                ("정상 가동", "어제 약속한 300개는 정상 가동으로 처리했고, 오늘 200개는 여유 가동으로 보내는 게 맞습니다.", False),
+                ("긴급 수리 + 잔업", "어제 375개를 잔업으로 처리해 모두 보냈습니다.", False),
+                ("대체 철판", "어제 대체 철판으로 만든 브래킷이 갈라졌습니다.", False)):
+            self.assertEqual(bool(agents.off_fact(day(was), "quality", 400, 500, text)), off, text)
+        self.assertIsNone(agents.off_fact({"agents": {"quality": {}}}, "quality", 300, 500, "어제 여유 가동으로 만들었습니다."))
+        for text, off in (("오늘 새벽모터스 담당자가 430개 이상 보내면 검사도 안 하겠다고 말씀하셨습니다.", True),
+                          ("거래처가 나머지는 내일 오전까지 받아 준다고 했습니다.", False), ("거래처에 보내기 전에 검사를 꼼꼼히 해 주세요.", False)):
+            self.assertEqual(bool(agents.off_fact(day("정상 가동"), "sales", 430, 500, text)), off, text)
 
     def test_저녁_피로는_정산과_같고_넘지_않는데_넘는다고_하면_다시_시킨다(self):
         for n in (2, 3, 4, 5):
