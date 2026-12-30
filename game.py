@@ -164,7 +164,7 @@ def open_day(n, now=None):
     kinds = [f"교환품 {free}개"] * bool(free) + [f"지난번에 못 보낸 것 {owed}개"] * bool(owed) + [f"새 주문 {new}개"]
     parts = f"{', '.join(kinds)}이고, 서로 다른 물건이다. 모두 더하면 {qty}개다"
     goal = day.get("final", {})
-    words = {"goal_fatigue": goal.get("fatigue"), "goal_defect": goal.get("defect_pct"), "new": new, "owed": owed, "free": free, "qty": qty, "parts": parts, "split": split,
+    words = {"goal_fatigue": goal.get("fatigue"), "goal_defect": goal.get("defect_pct"), "new": new, "owed": owed, "free": free, "qty": qty, "parts": parts, "paid": qty - free, "split": split,
              "per_day": day["modes"]["normal" if "normal" in day["modes"] else "express"]["per_machine"]}
     for k, m in day["modes"].items():
         words[f"cap_{k}"], words[f"bad_{k}"] = m["capacity"], m["defect_pct"]

@@ -1849,6 +1849,26 @@ class FiveDays(unittest.TestCase):
         ai_on(self, return_value="한복순さん을 추천합니다.")
         self.assertEqual(agents.speak("", "", {"text": "대본"}, "")["text"], "한복순 님을 추천합니다.")
 
+    def test_이름_뒤의_일본어_조사도_고쳐서_살린다(self):
+        ai_on(self, return_value="오하나 님は 꼼꼼하고, 강민규 씨は 빠릅니다.")
+        self.assertEqual(agents.speak("", "", {"text": "대본"}, "")["text"], "오하나 님은 꼼꼼하고, 강민규 씨는 빠릅니다.")
+
+    def test_절반을_넘겼는데_안_된다고_하면_다시_시킨다(self):
+        d = game.open_day(5, state())
+        q, bad = d["order"]["qty"], "이 안은 주문의 절반 이상을 약속하지 않으므로 반대합니다."
+        self.assertIn("절반 이상이다", agents.off_fact(d, "sales", q - 58, q, bad))
+        self.assertIsNone(agents.off_fact(d, "sales", q // 3, q, bad))
+
+    def test_양해를_구한_수량까지_오늘_보낸다고_하면_다시_시킨다(self):
+        d = game.open_day(5, state())
+        q = d["order"]["qty"]
+        bad = "나머지 58개는 거래처에 미리 양해를 구해두고 오늘 전부 보내겠습니다."
+        self.assertIn("양해만", agents.off_fact(d, "sales", q - 58, q, bad))
+        self.assertIsNone(agents.off_fact(d, "sales", q - 58, q, "약속한 것은 오늘 전부 보내고, 나머지 58개는 미리 양해를 구하겠습니다."))
+        self.assertIn("양해만", agents.off_fact(d, "sales", q - 58, q, "모자란 58개는 미리 양해를 구해두고, 오늘까지 완료하겠습니다."))
+        self.assertIsNone(agents.off_fact(d, "sales", q - 58, q, "나머지 58개는 양해를 구해두고 오늘은 보내지 않겠습니다."))
+        self.assertIn("넘지 않는다", agents.off_fact(d, "production", q, q, "30 이하를 유지해야 하는데, 그 조건을 넘기기 때문에 반대합니다.", after=20))
+
     def test_일지의_말끝을_맞춘다(self):
         self.assertEqual(agents.plain("405개를 보냈으며, 보낸 수량은 405개입니다. 이익입니다. 97개는 보내지 못했습니다. 태도를 보입니다."), "405개를 보냈으며, 보낸 수량은 405개이다. 이익이다. 97개는 보내지 못했다. 태도를 보인다.")
 
@@ -1857,6 +1877,67 @@ class FiveDays(unittest.TestCase):
         ai_on(self, return_value='{"pick": "서지안", "text": "현장 피로가 높은 상황이라 서지안 지원자를 추천합니다."}')
         self.assertEqual(agents.advise(people, {"a": [], "b": []}, "현장 피로 11, 낮은 편이다.")["source"], "script")
         self.assertEqual(agents.advise(people, {"a": [], "b": []}, "현장 피로 40, 높은 편이다.")["source"], "ai")
+
+    def test_피로를_낮추지_않는_사람을_피로_때문에_추천하면_다시_시킨다(self):
+        people = game.candidates(2)
+        bad = "윤세라 지원자는 불량률을 1%포인트 낮춘 실적이 있으며, 공장의 현장 피로를 낮추는 데 직접적인 도움이 됩니다."
+        self.assertIn("낮추지는 않는다", agents.off_claim(people, "윤세라", bad))
+        self.assertIsNone(agents.off_claim(people, "윤세라", "윤세라 지원자는 불량률을 1%포인트 낮춥니다. 다만 현장 피로를 낮추는 데는 도움이 되지 않습니다."))
+        one = game.candidates(1)
+        self.assertIsNone(agents.off_claim(one, "오하나", "오하나 지원자는 현장 피로를 낮추는 데 도움이 됩니다."))
+        self.assertIsNone(agents.off_claim(one, "강민규", "오하나 지원자는 현장 피로를 낮추는 데 도움이 됩니다만, 강민규 지원자가 더 급합니다."))
+
+    def test_대체_철판을_쓰지_않는_안에서_섞어_쓰자고_하면_다시_시킨다(self):
+        d = game.open_day(3, state())
+        express, sub = game.plan_mode(d, "express"), game.plan_mode(d, "substitute")
+        bad = "나머지 50개는 거래처에 양해를 구하고 대체 철판으로 대응하는 방식으로 진행해도 될까요?"
+        self.assertIn("섞을 수 없다", agents.off_steel(d, express, bad))
+        self.assertIsNone(agents.off_steel(d, sub, bad))
+        self.assertIsNotNone(agents.off_steel(d, express, "나머지를 늘 쓰던 철판으로만 만들 수 없다면, 대체 철판을 써서라도 보내야 합니다."))
+        for ok in ("대체 철판을 쓰지 않으니 마음이 놓입니다.", "대체 철판 대신 늘 쓰던 철판을 쓰니 좋습니다."):
+            self.assertIsNone(agents.off_steel(d, express, ok))
+        d = game.open_day(4, state())
+        self.assertIsNone(agents.off_steel(d, game.plan_mode(d, "normal"), "어제 대체 철판을 사용한 탓에 상자가 돌아왔습니다."))
+
+    def test_피로를_낮추는_지원자가_없으면_피로를_건네지_않는다(self):
+        ai_on(self, return_value='{"pick": "없음", "text": "이번에는 어렵습니다."}')
+        r = {"result": {"defects": 5, "made": 100, "end": {"fatigue": 45, "trust": 50, "owed": 0}}}
+        for day, told in ((2, False), (1, True)):
+            people = game.candidates(day)
+            agents.advise(people, {p["id"]: [] for p in people}, server.situation(r))
+            sent = str(agents.ask_llm.call_args[0][0])
+            self.assertEqual("피로" in sent, told)
+            self.assertIn("신뢰도를 높이는 것", sent)
+        self.assertIn("낮추지는 않는다", agents.off_claim(game.candidates(2), "윤세라", "윤세라 씨는 피로 감소에 직접 기여합니다."))
+
+    def test_답이_한_번_늦으면_그_말만_대본으로_하고_두_번_이어지면_AI를_끈다(self):
+        agents.late = False
+        ai_on(self, side_effect=[TimeoutError(), "좋습니다.", TimeoutError(), TimeoutError()])
+        got = [(agents.speak("", "", {"text": "대본"}, "")["source"], agents.ready) for _ in range(4)]
+        self.assertEqual(got, [("script", True), ("ai", True), ("script", True), ("script", False)])
+
+    def test_잔업_없이_못_채우는_주문을_정상_가동으로_된다고_하면_다시_시킨다(self):
+        d = game.open_day(2, state(trust=75, owned=["machine"]))
+        d["order"]["qty"] = 550
+        self.assertIn("끝이다", agents.off_day_shift(d, 0, "550개는 정상 가동으로도 충분히 처리할 수 있지만, 잔업은 피해야 합니다."))
+        for ok in ("550개는 정상 가동으로는 다 만들 수 없습니다.", "잔업하면 550개를 만들 수 있습니다.", "정상 가동으로 450개까지 가능합니다."):
+            self.assertIsNone(agents.off_day_shift(d, 0, ok))
+        d["order"]["qty"] = 300
+        self.assertIsNone(agents.off_day_shift(d, 0, "300개는 정상 가동으로 충분히 처리할 수 있습니다."))
+
+    def test_4일차_영업부장은_돈을_받는_수량을_안다(self):
+        d = game.open_day(4, state(owed=52, outcome="owed"))
+        self.assertIn(f"나머지 {d['order']['qty'] - d['order']['free']}개는", " ".join(d["agents"]["sales"]["facts"]))
+
+    def test_아침_회의에서_직원들이_퇴근했다고_하면_다시_시킨다(self):
+        d = game.open_day(3, state())
+        for bad in ("직원들이 이미 근무를 마쳤고, 잔업은 불가능합니다.", "직원들이 이미 다 끝났습니다."):
+            self.assertIn("아침", agents.off_fact(d, "production", 400, 450, bad))
+        self.assertIsNone(agents.off_fact(d, "production", 400, 450, "제시간에 퇴근하는 것만 지켜 주시면 됩니다."))
+
+    def test_절반을_반값이라고_하면_고쳐서_살린다(self):
+        ai_on(self, return_value="오늘은 반값 이상 보내면 된다고 했습니다.")
+        self.assertEqual(agents.speak("", "", {"text": "대본"}, "")["text"], "오늘은 절반 이상 보내면 된다고 했습니다.")
 
     def test_만들_수_없는_수량이면_다른_부장도_장담하지_않게_한다(self):
         d = game.open_day(4, state(owed=200, outcome="owed"))

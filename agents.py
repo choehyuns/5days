@@ -18,6 +18,7 @@ JUDGEMENT = {"type": "object", "required": ["text", "stance"],
 SAY = {"type": "object", "required": ["text"], "properties": {"text": {"type": "string"}}}
 UNITS = {"억": 100_000_000, "만": 10_000, "천": 1_000, "백": 100}
 ready = False    # AI를 쓸 수 있는가. 꺼져 있으면 기다리지 않고 바로 대본으로 간다
+late = False     # 바로 앞의 답이 너무 늦었는가. 한 번은 봐주고, 연달아 두 번이면 AI가 꺼진 것으로 본다
 warming = False  # 켜자마자 모델을 메모리에 올리는 중
 turn = threading.local()  # skip이 참이면 이 요청은 AI 차례를 얻지 못했다(guests.AiLine). 기다리지 않고 대본으로 간다
 
@@ -131,7 +132,7 @@ def _speak(system, user, script, material, read, limit, schema, call, tries, bef
     read: AI의 답을 dict로 바꾸는 함수. 형식이 틀리면 None을, 사실과 어긋나면 무엇이 틀렸는지 글로 돌려준다(없으면 글 그대로 쓴다).
     자료에 없는 숫자나 틀린 형식이면 한 번 다시 시킨다. 숫자가 또 틀리면 unknown에 담아 화면에 표시하고,
     형식이 또 틀리면 대본으로 간다."""
-    global ready
+    global ready, late
     fallback = {**script, "source": "script", "unknown": []}
     if not ready or getattr(turn, "skip", False):
         return fallback
@@ -148,6 +149,7 @@ def _speak(system, user, script, material, read, limit, schema, call, tries, bef
             if n == 2 and not wrong:  # 사실과 어긋난 답만 세 번째 기회를 준다
                 break
             raw = ask_llm(system, prompt, schema=schema or (JUDGEMENT if read else None))
+            late = False
             out = read(raw) if read else {"text": raw}
             if isinstance(out, str):  # 형식은 맞지만 사실과 어긋난 답. 무엇이 틀렸는지 알려 주고 다시 시킨다
                 wrong, out = out, None
@@ -162,6 +164,8 @@ def _speak(system, user, script, material, read, limit, schema, call, tries, bef
             out["text"] = re.sub(r"^공장장,", "공장장님,", out["text"])
             out["text"] = re.sub(r"\s*之内(?:로|에)?", " 안에", out["text"])  # "오늘之内로"를 자주 말한다. 뜻이 분명하니 고쳐서 살린다
             out["text"] = re.sub(r"\s*さん", " 님", out["text"])  # 사람 이름 뒤에 가끔 붙는다
+            out["text"] = re.sub(r"님\s*は", "님은", re.sub(r"씨\s*は", "씨는", out["text"]))  # "오하나 님は"라고 해서 추천이 대본으로 바뀐 적이 있다
+            out["text"] = out["text"].replace("반값 이상", "절반 이상")  # 수량의 절반을 "반값"이라고 한 적이 있다
             if FOREIGN.search(out["text"]):  # 중국에서 만든 모델이라 가끔 한자가 섞인다
                 note("한자나 외국어가 섞임")
                 out, prompt = None, user + "\n\n방금 답에 한자나 외국어가 섞였다. 한글로만 다시 말해라."
@@ -184,7 +188,12 @@ def _speak(system, user, script, material, read, limit, schema, call, tries, bef
                 break
             prompt = user + f"\n\n방금 답에 자료에 없는 숫자({', '.join(unknown)})가 있었다. 자료의 숫자만 써서 다시 말해라."
     except Exception as e:  # AI가 없어도 게임은 이어지게 하고, 화면에 '대본'으로 표시한다
-        ready = False
+        slow = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
+        if slow and not late and check():  # 답 하나가 20초를 넘겨 그 뒤의 말까지 모두 대본이 된 적이 있다. PC가 대답하면 이 말만 대본으로 한다
+            late = True
+            tries.append({"text": "", "problem": "답이 너무 늦음"})
+            return {**fallback, "error": f"{type(e).__name__}: {e}"}
+        ready = late = False
         tries.append({"text": "", "problem": "AI 연결이 끊김"})
         return {**fallback, "error": f"{type(e).__name__}: {e}"}
     if out is None:
@@ -244,7 +253,7 @@ def opinion(day, key, stock=0):
                 text = raw
             said = {n for n in re.findall(r"([\d,]+)\s*개(?!월)", text)} - {str(day["order"].get("free", 0))}
             return "몇 개를 만들지는 네가 정할 일이 아니다. 개수는 하나도 말하지 않는다" if said else off_yesterday(day, key, text) or ({"text": text} if text else None)
-    if key == "production" and day["order"]["qty"] > max(m["capacity"] for m in day["modes"].values()) + stock:
+    if key == "production" and day["order"]["qty"] > (by_five(day, stock, None) if day.get("carry") else max(m["capacity"] for m in day["modes"].values()) + stock):
         user += '\nJSON으로만 답한다: {"text": "공장장에게 하는 말"}'
 
         def read(raw):
@@ -254,7 +263,7 @@ def opinion(day, key, stock=0):
                 text = raw
             if re.search(r"잔업[을은]?\s*(?:선택|고를)[^.]{0,4} 수 없", text) and any(m["fatigue"] > 0 for m in day["modes"].values()):
                 return "오늘도 잔업을 고를 수 있다. 바라지 않는다면 왜 바라지 않는지를 말한다"
-            return off_total(day, stock, text) or off_yesterday(day, key, text) or ({"text": text} if text else None)
+            return off_total(day, stock, text) or off_day_shift(day, stock, text) or off_yesterday(day, key, text) or ({"text": text} if text else None)
     return speak(system, user, {"text": agent["script"]}, system + user, read, schema=SAY if read else None, card=card(agent["name"], key, "첫 대사", key, *known(day, key)))
 
 
@@ -392,7 +401,7 @@ def check_plan(day, key, promise, mode, stock, invest=None, stockpile=False):
             return [f"거래처와 이미 합의했다. 오늘 {day['deal']['today']}개 이상을 보내면 나머지는 내일 오전까지 받아 준다. " +
                     (f"이 안은 합의를 지킨다. 남는 {order - promise}개는 내일 보내면 되고, 더 구할 양해는 없다." if kept else f"이 안은 {promise}개라서 합의를 어긴다.")] + money
         half = "절반 이상이다" if promise * 2 >= order else "절반이 안 된다"
-        return [f"주문 {order}개 가운데 {promise}개만 약속하는 안이다. 주문보다 {order - promise}개 적고, 주문의 {promise * 100 // order}%다. {half}."] + money
+        return [f"주문 {order}개 가운데 {promise}개만 약속하는 안이다. 주문보다 {order - promise}개 적고, 주문의 {promise * 100 // order}%다. {half}. 모자란 {order - promise}개는 오늘 보내지 않는다."] + money
     if day.get("carry"):
         work = f"생산 방식은 '{m['name']}'이다. {work}"
         if any(v.get("flag") == "substitute" for v in day["modes"].values()):
@@ -445,9 +454,29 @@ def off_total(day, stock, text):
     return None
 
 
+def off_day_shift(day, stock, text):
+    """잔업 없이는 다 만들 수 없는 주문을 정상 가동으로 다 만든다고 하면 무엇이 틀렸는지 돌려준다. 한계가 510개인데 550개가 된다고 한 적이 있다."""
+    qty, top = day["order"]["qty"], max(by_five(day, stock, i) for i in [None, *day.get("invest", {})])
+    if qty > top and any(re.search(rf"(?<!\d){qty}개", x) and re.search("정상 가동|여유 가동|잔업 없이", x) and re.search("충분|수 있|가능|됩니다|맞출|채울", x) and not re.search("없습|없어|없으|불가|못|무리|안 됩|어렵|모자|부족", x) for x in re.split(r"[.,!?]\s*", text)):
+        return f"잔업 없이는 재고까지 합쳐 {top}개가 끝이다. 정상 가동으로 {qty}개를 다 만들 수 있다고 말하지 않는다"
+    return None
+
+
 WAYS = r"여유 가동|정상 가동|검사 가동|철판 급송|대체 철판|있는 철판만|긴급 수리|잔업(?! ?없|을? 안)"
 DID = re.compile(rf"어제(?:처럼|와)[^.,!?]{{0,12}}?({WAYS})|어제(?:(?!오늘|지금)[^.,!?]){{0,40}}?({WAYS})(?:(?!오늘|지금)[^.,!?]){{0,20}}(?:었|았|했|셨|였|처리|완수|완료)|({WAYS})[은는을를]? 어제[^.,!?]{{0,8}}했")
 SKIP_CHECK = re.compile(r"(?:담당자|거래처|새벽모터스|심사단|큰별중공업)[^.!?]*검사(?:는|도|를)?\s*(?:안|않|없이|생략|면제|건너)")
+
+
+USE_SUB = re.compile(r"대체 철판(?:으로|을|를)[^.!?]{0,12}?(?:대응|채우|보충|만들|생산|처리|사용|쓰|쓸|써|활용)[^.,!?]{0,12}")
+
+
+def off_steel(day, m, text):
+    """대체 철판을 쓰지 않는 안인데 섞어 쓰자고 하면 무엇이 틀렸는지 돌려준다. '철판 급송'에서 모자란 50개를 대체 철판으로 만들자고 한 적이 있다."""
+    if not any(v.get("flag") == "substitute" for v in day["modes"].values()):  # 다음 날 "어제 대체 철판을 썼다"고 하는 것은 맞는 말이다
+        return None
+    if m.get("flag") != "substitute" and any(not re.search("않|안 쓰|없|아니|말고|대신|바꾸|바꿔", hit) for hit in USE_SUB.findall(text)):
+        return f"이 안의 생산 방식은 '{m['name']}'이고 늘 쓰던 철판만 쓴다. 하루에 두 방식을 섞을 수 없다. 대체 철판 이야기는 빼고 이 안의 수량과 방식만 말한다"
+    return None
 
 
 def yesterday(day, key):
@@ -464,16 +493,25 @@ def off_yesterday(day, key, text):
     return None
 
 
+GONE = re.compile(r"(?:이미|벌써)[^.,!?]{0,8}(?:근무[를가]? ?(?:마쳤|마친|끝났|끝낸|끝난)|일[을이] ?(?:마쳤|끝났)|퇴근했|퇴근한|다 끝났)")
+
+
 def off_fact(day, key, promise, can, text, after=None, early=None):
     """부장의 말이 코드가 아는 사실과 어긋나면 무엇이 틀렸는지 돌려준다. 의견에는 손대지 않는다."""
     if day.get("carry") and day["fatigue"] < 20 and TIRED.search(text):
         return f"지금 현장 피로는 {day['fatigue']}로 낮은 편이다. 직원들이 이미 지쳤다고 말하지 않는다"
+    if GONE.search(text):  # 아침 회의에서 "직원들이 이미 근무를 마쳤다"고 한 적이 있다. 뒷사람도 받아 말했다
+        return "지금은 하루를 시작하는 아침이다. 직원들은 이제 일을 시작한다. 이미 근무를 마쳤거나 퇴근했다고 말하지 않는다"
     if re.search(r"네가 (?:바라|부탁)|너의 ", text):  # 지시문의 말을 그대로 옮긴 적이 있다
         return "네 말투로 하는 존댓말이다. 자기를 '네가'라고 부르지 않는다"
     if "약속을 어겼다" in day["agents"][key].get("memory", "") and any("어제" in x and re.search(r"위약금[^.]{0,14}(?:않았|없었|없이|안 냈)", x) for x in re.split(r"[.!?]\s*", text)):
         return "어제는 약속보다 모자라게 보내 위약금을 냈다. 위약금이 없었다고 말하지 않는다"
     if key == "sales" and SKIP_CHECK.search(text):  # 담당자가 "검사도 안 하겠다"고 했다며 지어낸 적이 있다
         return "거래처는 검사를 안 하겠다고 말한 적이 없다. 거래처가 하지 않은 말을 했다고 하지 않는다"
+    if key == "sales" and promise < day.get("order", {}).get("qty", 0) and (late_part := re.search(r"양해.{0,30}?(오늘[^.!?]*(?:보내|완료|처리|출하|출고|납품|생산)[^.!?]*)", text)) and not re.search(rf"않|못|약속|{promise}개", late_part[1]):  # 양해를 구한 것까지 오늘 보내겠다고 한 적이 있다
+        return f"오늘 보내는 것은 {promise}개뿐이다. 모자란 {day['order']['qty'] - promise}개는 오늘 보내지 않고 거래처에 양해만 구한다"
+    if key == "sales" and promise * 2 >= day.get("order", {}).get("qty", 0) and re.search(r"절반 이상[을이]?\s*(?:약속하지|보내지|되지|채우지)[^.]{0,3}(?:않|못)|절반(?:도|이) (?:안|못)", text):
+        return f"{promise}개는 주문의 절반 이상이다. 절반이 안 된다고 말하지 않는다"
     if wrong := off_yesterday(day, key, text):
         return wrong
     e = day.get("event")
@@ -483,7 +521,7 @@ def off_fact(day, key, promise, can, text, after=None, early=None):
         return f"잔업 없이는 재고까지 합쳐 {early}개가 끝이라 약속한 {promise}개를 오늘 다 만들 수 없다. 잔업 없이도 된다고 말하지 않는다"
     if key != "production" and promise > can and SURE.search(text):
         return "이 수량을 다 만들 수 있는지는 생산부장이 안다. 네가 만들 수 있다거나 가능하다고 말하지 않는다. 판단은 네 판단 기준대로 한다"
-    if after is not None and "final" in day and after <= day["final"]["fatigue"] and re.search(rf"{day['final']['fatigue']}[을를이]?\s*(?:넘|초과)", text):
+    if after is not None and "final" in day and after <= day["final"]["fatigue"] and re.search(rf"{day['final']['fatigue']}(?:[을를이]?\s*(?:넘|초과)| 이하[^.]{{0,30}}(?:조건|기준)[을를]?\s*(?:넘|어기|못))", text):
         return f"이 안대로 해도 저녁 현장 피로는 {after}라서 {day['final']['fatigue']}을 넘지 않는다"
     return None
 
@@ -519,7 +557,7 @@ def review(day, key, promise, mode, stock, earlier, told, invest=None, stockpile
             return f"약속한 {promise}개는 만들 수 없다. 최대 {can}개다. 판단 기준에 따라 반대해야 한다"
         if out and key != "sales" and promise <= can and m["fatigue"] <= 0 and out["stance"] == "반대" and "잔업" in out["text"]:
             return "이 안은 이미 잔업 없이 제시간에 끝난다. 잔업은 반대하는 까닭이 될 수 없다"
-        return (off_fact(day, key, promise, can, out["text"], after, by_five(day, stock, invest)) if out else None) or out
+        return ((off_steel(day, m, out["text"]) or off_fact(day, key, promise, can, out["text"], after, by_five(day, stock, invest))) if out else None) or out
     return speak(system, user, script, system + user, read, call=[e["name"] for e in earlier], before=[e["text"] for e in earlier],
                  card=card(agent["name"], key, "지시안 판단", key, ("지시안", plan), ("코드가 확인한 사실", checked.replace("\n- ", "\n")), ("앞사람의 판단", before if earlier else ""),
                            ("판단 기준", judge_of(day, key, promise)), *known(day, key), ("털어놓은 속사정", agent["secret"] if told else "")))
@@ -590,7 +628,7 @@ def rebut(day, key, promise, mode, stock, opinions, said, told, invest=None, sto
         out = read_judgement(raw)
         if not out or out["stance"] not in choices:
             return None
-        return off_fact(day, key, promise, game.plan_mode(day, mode, invest)["capacity"] + stock, out["text"], game.evening_fatigue(day, mode, invest) if day.get("carry") else None, by_five(day, stock, invest)) or out
+        return off_steel(day, game.plan_mode(day, mode, invest), out["text"]) or off_fact(day, key, promise, game.plan_mode(day, mode, invest)["capacity"] + stock, out["text"], game.evening_fatigue(day, mode, invest) if day.get("carry") else None, by_five(day, stock, invest)) or out
 
     schema = {**JUDGEMENT, "properties": {"text": {"type": "string"}, "stance": {"type": "string", "enum": choices}}}
     script = {"text": f"{foe['name']}님, 말씀은 알겠습니다. {line}", "stance": mine["stance"]}
@@ -747,8 +785,26 @@ def probe(p, said, situation):
                  card=card("인사담당", "hr", "질문 만들기", "hr", ("공장 상황", situation), ("이력서", f"{p['name']}({p['job']}). {p['resume']}"), ("자기소개", said)))
 
 
+EASE = re.compile(r"피로(?: 수치)?[를을]?\s*[^.,]{0,10}(?:낮추|낮춰|낮출|줄이|줄여|줄일|덜어|완화|풀어)[^.,]{0,25}(?:도움|기여|효과|수 있|적합|줍니다)|피로(?:도)? ?(?:감소|저감)[^.,]{0,25}(?:도움|기여|효과|적합)")
+
+
+def off_claim(people, pick, text):
+    """피로를 낮추는 효과가 없는 사람을 피로를 낮춰 준다며 추천하면 무엇이 틀렸는지 돌려준다. 검사원을 그렇게 추천한 적이 있다."""
+    p = next((p for p in people if p["name"] == pick), None)
+    if not p or "피로" in p["claim"]:
+        return None
+    for hit in EASE.finditer(text):
+        named = max(people, key=lambda x: text.rfind(x["name"], 0, hit.start()))  # 바로 앞에 부른 사람의 이야기다
+        if (named is p or named["name"] not in text[:hit.start()]) and not re.search("않|못|없|어렵|부족", hit[0] + re.split("[.,]", text[hit.end():])[0]):
+            return f"{pick}의 효과는 '{p['claim']}'이다. 현장 피로를 낮추지는 않는다. 이력서에 적힌 효과로 추천하는 까닭을 말한다"
+    return None
+
+
 def advise(people, talks, situation):
     """인사담당이 면접을 모두 듣고 한 명을 추천하거나 뽑지 말자고 한다. talks는 지원자별로 오간 말."""
+    whole = situation
+    if not any("피로" in p["claim"] for p in people):  # 피로가 급하다고 알려 주니, 낮추는 사람이 없는데도 낮춰 준다고 지어냈다. 견줄 수 없는 것은 건네지 않는다
+        situation = re.sub(r"현장 피로 \d+, [^.]*\. ?", "", situation).replace("피로와 불량률은", "불량률은").replace("현장 피로를 낮추는 것, ", "").replace("지금 가장 급한 것: 현장 피로를 낮추는 것. ", "")
     system, names = _recruiter(situation), [p["name"] for p in people]
     user = "\n\n".join(f"지원자 {p['name']}({p['job']}), 일당 {p['wage']}원. 이력서에 적힌 효과: {p['claim']}\n" + "\n".join(talks[p["id"]]) for p in people)
     user += ("\n\n공장 상황에 누가 더 도움이 되는지 견주어라. 지원자가 털어놓은 약점이 있으면 반드시 짚는다. "
@@ -760,10 +816,12 @@ def advise(people, talks, situation):
             text, pick = data["text"].strip(), data["pick"]
         except (ValueError, KeyError, TypeError, AttributeError):
             return None
-        if re.search("현장 피로 \\d+, 낮은", situation) and re.search(r"피로[^.,]{0,14}(?:높은|높아|높으|심한|심각)", text):
+        if re.search("현장 피로 \\d+, 낮은", whole) and re.search(r"피로[^.,]{0,14}(?:높은|높아|높으|심한|심각)", text):
             return "지금 현장 피로는 낮은 편이다"  # 낮은데 높다고 말한 적이 있다
         if any(re.search(r"못 보낸 주문[^.]{0,20}(?:줄이|줄일|해결|해소|처리)", x) and re.search(r"새 주문|영업", x) and not re.search("않|없|못합", x) for x in re.split(r"[.!?]\s*", text)):
             return "새 주문을 더 받아 와도 못 보낸 주문은 줄지 않는다. 더 만들어야 줄어든다. 지금 가장 급한 것에 맞는 사람을 고른다"
+        if wrong := off_claim(people, pick, text):
+            return wrong
         # 고른 사람과 다른 사람을 글에서 권할 때가 있었다. 마지막에 "따라서"로 권하는 사람이 고른 사람과 같아야 한다
         last = re.split(r"(?<=[.!?])\s+", text)[-1] if text else ""
         other = [n for n in names if n != pick and n in last]
