@@ -408,9 +408,26 @@ function tuneIn() {
 const reveal = id => { if (phone.matches) $(id).scrollIntoView({block: "nearest"}); };  // 휴대폰에서는 창이 그림 아래에 있다
 
 // ───────── 대화창 (부서장과의 대화, 지시안 검토에 함께 쓴다) ─────────
+// 창 높이는 정해져 있다. 말이 길면 글자를 조금씩 줄여 담고, 그래도 넘치면 창 안에서 넘겨 본다. 휴대폰에서는 창이 아래로 늘어난다
+function fitSay(text) {
+  const p = $("dText"), now = p.textContent;
+  p.style.fontSize = "";
+  if (phone.matches || $("dialog").hidden) return;
+  p.textContent = text;
+  for (let size = parseFloat(getComputedStyle(p).fontSize); size > 14.5 && p.scrollHeight > p.clientHeight + 1;) p.style.fontSize = (size -= 0.5) + "px";
+  p.textContent = now;
+}
+let sayWide = 0;  // 얼굴 그림이 늦게 뜨거나 창 크기가 바뀌면 글 칸의 너비가 달라진다. 그때 다시 맞춘다
+new ResizeObserver(() => {
+  const p = $("dText");
+  if (p.clientWidth === sayWide || $("dialog").hidden) return;
+  sayWide = p.clientWidth;
+  fitSay(typing ? typing.text : p.textContent);
+}).observe($("dText"));
 function typeOut(text, done) {
   const p = $("dText");
   p.className = "";
+  fitSay(text);
   if (still) { p.textContent = text; return done(); }
   let i = 0;
   p.textContent = "";
@@ -423,10 +440,11 @@ function typeOut(text, done) {
 function finishTyping() {
   if (!typing) return;
   clearInterval(typing.timer);
-  $("dText").textContent = typing.text;
-  const done = typing.done;
+  const {text, done} = typing;
+  $("dText").textContent = text;
   typing = null;
   done();
+  if (!typing && $("dText").textContent === text) fitSay(text);  // 말이 끝난 뒤 위에 줄이 더 붙기도 한다
 }
 function showSpeaker(key) {
   speaking = key;
@@ -437,6 +455,7 @@ function showSpeaker(key) {
   $("dialog").hidden = false;
 }
 function thinking(text) {
+  $("dText").style.fontSize = "";
   $("dTags").replaceChildren();
   $("dStamp").hidden = true;
   $("dText").textContent = text;
@@ -714,6 +733,7 @@ async function holdMeeting() {
   $("dTags").replaceChildren(); $("dStamp").hidden = true; $("dText").className = "";
   $("dAsked").textContent = `지시안: ${planText(lastPlan())}`;
   $("dText").textContent = `${lastSays(lastPlan()).map(o => `${o.name} ${o.stance}`).join(", ")}. 결론은 공장장인 내가 낸다.`;
+  fitSay($("dText").textContent);
   buttons("dBack", "dOk");
   $("dBack").focus({preventScroll: true});
 }
@@ -1021,6 +1041,7 @@ async function openFinale() {
   $("dTags").replaceChildren(); $("dText").className = "";
   $("dAsked").textContent = "그리고 나";
   $("dText").textContent = `${w.saved === false ? "간판은 바뀌었지만 도장은 내 주머니에 있다." : w.contract ? "계약서는 액자에 넣어 벽에 걸었다." : "벽에는 다음 심사 날짜가 붙어 있다."} 닷새 동안 내가 고른 것들이 이 공장에 남았다.`;
+  fitSay($("dText").textContent);
   buttons("dEnd");
   $("dEnd").focus({preventScroll: true});
 }
@@ -1228,6 +1249,7 @@ $("dHire").onclick = async () => {
   $("dStamp").replaceChildren(stamp("채용", true));
   $("dStamp").hidden = false;
   $("dText").textContent = `${c.name} 님이 내일부터 함께 일합니다.`;
+  fitSay($("dText").textContent);
   buttons("dBye");
   drawStatus();
 };
@@ -1240,6 +1262,7 @@ function openStaff(key) {  // 일하는 직원: 맡은 일과 나중에 드러�
   $("dAsked").textContent = `일당 ${won(s.wage)}`;
   $("dText").className = "";
   $("dText").textContent = s.claim + (s.catch ? "\n알고 보니: " + s.catch : "");
+  fitSay($("dText").textContent);
   buttons("dBye");
   $("dBye").focus({preventScroll: true});
   reveal("dialog");

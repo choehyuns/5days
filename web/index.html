@@ -176,6 +176,15 @@ input[type=text]{font:inherit;min-height:44px;flex:1;min-width:180px;padding:7px
 #storyTop{position:absolute;left:0;top:0;right:0;z-index:2;display:flex;gap:14px;align-items:baseline;padding:14px 22px 34px;color:#fffdf2;background:linear-gradient(#1a1430e0,#1a143000);pointer-events:none;animation:rise .5s both}#storyTop[hidden]{display:none}#storyTop b{font-size:clamp(17px,1.7vw,25px)}#storyTop span{font-size:clamp(14px,1.2vw,18px);color:#ffe27a}
 .telling #views{display:none}.telling #dMore{order:-1}#labels .emo{background:#fffdf2;color:#e2392c;font-weight:900;padding:1px 9px 3px;font-size:19px;animation:rise .25s both}#labels .emo.smile{color:#2f836d}#labels .emo.sad{color:#4b6ea8}
 #dialog.told{grid-template-columns:1fr;background:#231b3df2;color:#fffdf2;text-align:center}#dialog.told #face,#dialog.told #dWho,#dialog.told #dAsked{display:none}#dialog.told #dText{grid-column:1;padding:26px 34px 0;max-width:none;font-size:19px}#dialog.told .row{grid-column:1;justify-content:center}
+/* 말이 길어도 창 높이는 그대로다. 긴 말은 game.js의 fitSay()가 글자를 줄여 담는다 */
+@media(min-width:721px){
+  #dialog{height:248px;grid-template-rows:auto auto minmax(0,1fr) auto auto}
+  .telling #dialog{height:196px}
+  #dialog:has(#dPast:not([hidden])){height:304px}
+  #dialog:has(#dPicks:not([hidden])){height:auto;min-height:196px}
+  #dWho{grid-row:1}#dAsked{grid-row:2;font-size:14px;line-height:1.45;max-height:4.35em;overflow:auto}#dText{grid-row:3;min-height:0;overflow:auto}#dPast,#dPicks{grid-row:4}#dialog .row{grid-row:5;margin:6px 0 13px}
+  #dialog.told #dText{align-self:center}
+}
 @media(max-width:720px){.telling footer{display:none}#storyTop{padding:8px 14px 24px}#dialog.told #dText{padding:20px 16px 0;margin-left:0}}
 #mStory{display:flex;align-items:center;gap:8px;font-weight:700;margin-top:12px}#mStory input{width:20px;height:20px}
 #mVol{display:flex;align-items:center;gap:12px;font-weight:700}#mVol input{flex:1;max-width:240px}
