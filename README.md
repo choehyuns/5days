@@ -1,5 +1,11 @@
 # 닷새
 
+> **English**
+>
+> A factory management game built with AI agents. You run a struggling plant for five days, listening to the heads of sales, production and quality, who each know only part of the picture and rarely agree.
+>
+> Eight AI roles share one local model (Qwen3 30B on Ollama). The AI never gives you the right answer; the decisions are yours. Written in plain Python and JavaScript with no frameworks. The game and the docs below are in Korean.
+
 AI 에이전트를 이용한 공장 운영 게임이다. 부서별 AI의 엇갈리는 주장을 듣고, 공장장이 되어 닷새 동안 결정한다.
 
 ![닷새 첫 화면](발표/화면/닷새/첫화면.jpg)
