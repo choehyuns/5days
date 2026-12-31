@@ -180,9 +180,11 @@ input[type=text]{font:inherit;min-height:44px;flex:1;min-width:180px;padding:7px
 @media(min-width:721px){
   #dialog{height:248px;grid-template-rows:auto auto minmax(0,1fr) auto auto}
   .telling #dialog{height:196px}
-  #dialog:has(#dPast:not([hidden])){height:304px}
-  #dialog:has(#dPicks:not([hidden])){height:auto;min-height:196px}
-  #dWho{grid-row:1}#dAsked{grid-row:2;font-size:14px;line-height:1.45;max-height:4.35em;overflow:auto}#dText{grid-row:3;min-height:0;overflow:auto}#dPast,#dPicks{grid-row:4}#dialog .row{grid-row:5;margin:6px 0 13px}
+  #dPast{max-height:40px;line-height:17px}#dPast p{margin:0}
+  /* 내가 할 말은 건너뛰기와 한 줄에 놓는다 */
+  #dPicks{flex-direction:row;align-items:center;gap:8px}
+  #dialog:has(#dPicks:not([hidden])) .row{grid-column:3;margin-right:14px;align-items:center}
+  #dWho{grid-row:1}#dAsked{grid-row:2;font-size:14px;line-height:1.45;max-height:4.35em;overflow:auto}#dText{grid-row:3;min-height:0;overflow:auto}#dPast{grid-row:4}#dPicks,#dialog .row{grid-row:5;margin:6px 0 13px}
   #dialog.told #dText{align-self:center}
 }
 @media(max-width:720px){.telling footer{display:none}#storyTop{padding:8px 14px 24px}#dialog.told #dText{padding:20px 16px 0;margin-left:0}}
