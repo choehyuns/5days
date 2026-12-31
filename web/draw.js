@@ -804,16 +804,20 @@ function portrait(look) {
     const im = PORTRAITS[look] = new Image();
     im.wait = new Set();
     im.onload = () => { im.ok = true; for (const f of im.wait) f(); im.wait.clear(); };
+    im.onerror = () => { im.bad = true; for (const f of im.wait) f(); im.wait.clear(); };
     im.src = `/faces/${look}.webp`;
   }
   return PORTRAITS[look];
 }
 const DRAWN = ["boss", "sales", "production", "quality", "recorder", "hr", "client", "owner", "rival", "rookie", "mechanic", "clerk", "inspector", "seller", "buyer", "safety", "cook", "driver"];
+// 처음 말할 때 얼굴이 늦게 뜨지 않게 켤 때 미리 받아 둔다
+if (typeof window !== "undefined" && window.addEventListener && typeof Image !== "undefined") window.addEventListener("load", () => DRAWN.forEach(portrait));
 function drawFace(canvas, look, mood = "") {  // mood: "", "smile", "angry", "sad", "shock"
   canvas.dataset.want = look + "/" + mood;
-  if (typeof Image !== "undefined" && DRAWN.includes(look)) {
+  if (typeof Image !== "undefined" && DRAWN.includes(look) && !portrait(look).bad) {
     const im = portrait(look), put = () => {
       if (canvas.dataset.want !== look + "/" + mood) return;  // 그사이 다른 사람이 말하기 시작했다
+      if (im.bad) return drawFace(canvas, look, mood);  // 그림을 못 받으면 도트 얼굴로 그린다
       const n = Math.max(0, MOODS.indexOf(mood)), q = im.height;
       canvas.width = 270; canvas.height = 300; canvas.classList.add("pic");
       const c = canvas.getContext("2d");
@@ -822,6 +826,9 @@ function drawFace(canvas, look, mood = "") {  // mood: "", "smile", "angry", "sa
     };
     if (im.ok) return put();
     im.wait.add(put);
+    canvas.width = 270; canvas.height = 300; canvas.classList.add("pic");  // 기다리는 동안에는 빈 바탕만 둔다
+    const c = canvas.getContext("2d"); c.fillStyle = "#d5e5f0"; c.fillRect(0, 0, 270, 300);
+    return;
   }
   canvas.classList.remove("pic");
   const L = LOOKS[look] || LOOKS.worker, w = 48, h = 54;
