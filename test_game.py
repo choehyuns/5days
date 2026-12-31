@@ -796,7 +796,7 @@ class Server(unittest.TestCase):
         v = server.view(self.g)
         said = v["heard"] + v["questions"] + v["reviews"][0]["opinions"] + [v["record"]]
         self.assertEqual({x["source"] for x in said}, {"script"})
-        self.assertEqual(v["questions_left"], 1)  # 모른다고 한 질문은 세지 않는다
+        self.assertEqual(v["questions_left"], game.MAX_QUESTIONS - 1)  # 모른다고 한 질문은 세지 않는다
         self.assertEqual([o["stance"] for o in v["reviews"][0]["opinions"]], ["찬성", "반대", "반대"])
         self.assertIn("생산부장·품질부장의 반대", v["record"]["text"])
         self.assertEqual(agents.ask_llm.call_count, 0)

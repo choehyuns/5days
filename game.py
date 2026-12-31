@@ -6,7 +6,7 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parent / "data"
 STORE = 200         # 창고에 쌓아 둘 수 있는 완제품
 MAX_INTERVIEWS = 2  # 저녁 면접에서 공장장이 직접 물을 수 있는 횟수
-MAX_QUESTIONS = 2  # 하루에 할 수 있는 질문
+MAX_QUESTIONS = 3  # 하루에 할 수 있는 질문. 부서장 수와 같다
 MAX_REVIEWS = 2    # 하루에 지시안을 부서장들에게 보여 줄 수 있는 횟수
 
 
