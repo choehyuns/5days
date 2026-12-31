@@ -1,7 +1,5 @@
 # 닷새
 
-> **English**
->
 > A factory management game built with AI agents. You run a struggling plant for five days, listening to the heads of sales, production and quality, who each know only part of the picture and rarely agree.
 >
 > Eight AI roles share one local model (Qwen3 30B on Ollama). The AI never gives you the right answer; the decisions are yours. Written in plain Python and JavaScript with no frameworks. The game and the docs below are in Korean.
